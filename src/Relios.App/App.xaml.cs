@@ -65,9 +65,9 @@ public partial class App : Application
             for(int i=0;i<keys.Length;i++)Current.Resources[keys[i]]=brushes[i];
             return;
         }
-        var colors=light?new[]{"#EFF1F4","#F9FAFB","#D6DBE2","#303944","#586575","#526F91","#FFFFFF","#E1E7EF","#456C56","#826530","#965050"}:new[]{"#181B21","#232831","#343B46","#DEE3EA","#9DA6B4","#8CA7C7","#18212D","#303845","#89A995","#C3AA7D","#C58B8B"};
+        var colors=light?new[]{"#EFF1F4","#F9FAFB","#D6DBE2","#303944","#586575","#4A6485","#FFFFFF","#E1E7EF","#456C56","#826530","#965050"}:new[]{"#181B21","#232831","#343B46","#DEE3EA","#9DA6B4","#8CA7C7","#18212D","#303845","#89A995","#C3AA7D","#C58B8B"};
         if(name=="Midnight")colors=new[]{"#101216","#1B1E25","#303640","#D9DDE4","#9FA9B8","#91A7C4","#141C27","#2A3240","#89A995","#C3AA7D","#C58B8B"};
-        if(name=="Warm Paper")colors=new[]{"#EAE6DF","#F5F2EC","#D6CFC3","#393631","#625D55","#746552","#FFFFFF","#E0D9CE","#456C56","#826530","#965050"};
+        if(name=="Warm Paper")colors=new[]{"#EAE6DF","#F5F2EC","#D6CFC3","#393631","#625D55","#685A49","#FFFFFF","#E0D9CE","#456C56","#826530","#965050"};
         for(int i=0;i<keys.Length;i++) Current.Resources[keys[i]]=new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[i])!);
     }
 

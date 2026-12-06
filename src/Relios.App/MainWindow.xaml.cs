@@ -134,10 +134,11 @@ public partial class MainWindow:Window
     }
     private void SelectNav()
     {
-        foreach(var b in new[]{NavAll,NavToday,NavUpcoming,NavOverdue,NavPaused,NavDone,NavHistory,NavTrash}){bool active=(string)b.Tag==view;b.Background=active?BrushFor("Hover"):Brushes.Transparent;b.Foreground=active?BrushFor("Accent"):BrushFor("Fg");}
+        foreach(var b in new[]{NavAll,NavToday,NavUpcoming,NavOverdue,NavPaused,NavDone,NavHistory,NavTrash}){bool active=(string)b.Tag==view;if(active)b.SetResourceReference(Control.BackgroundProperty,"Hover");else b.Background=Brushes.Transparent;b.SetResourceReference(Control.ForegroundProperty,active?"Accent":"Fg");}
         PageTitle.Text=view switch{"Today"=>"Bugün","Upcoming"=>"Yaklaşan hatırlatmalar","Overdue"=>"Gecikenler","Paused"=>"Duraklatılanlar","Done"=>"Tamamlananlar","History"=>"İşlem geçmişi","Trash"=>"Çöp kutusu",_=>"Hatırlatmalar"};
         Subtitle.Text=view=="History"?"Son 1.000 işlem gösterilir.":view=="Trash"?"Silinen hatırlatmaları geri yükleyebilirsin.":"Hatırlatmaların bu bilgisayarda, çevrimdışı.";
     }
+    internal void RefreshTheme(){SelectNav();Reload();}
     private void Navigate(object sender,RoutedEventArgs e)=>Guard(()=>{view=(string)((Button)sender).Tag;SelectNav();Refresh();});
     private void SearchChanged(object sender,TextChangedEventArgs e){if(ready)Guard(Refresh);}
     private void SelectionChanged(object sender,SelectionChangedEventArgs e)
@@ -199,7 +200,7 @@ public partial class MainWindow:Window
     private void SettingsClick(object sender,RoutedEventArgs e)
     {
         if(busy||exiting)return;busy=true;
-        try{new SettingsWindow(store){Owner=this}.ShowDialog();SelectNav();Reload();worker?.Wake();}catch(Exception ex){ShowError(ex);}finally{busy=false;}
+        try{new SettingsWindow(store){Owner=this}.ShowDialog();RefreshTheme();worker?.Wake();}catch(Exception ex){ShowError(ex);}finally{busy=false;}
     }
     private void OnClosing(object? sender,CancelEventArgs e){if(exiting)return;e.Cancel=true;Hide();}
     private void ExitApp(bool sessionEnding)

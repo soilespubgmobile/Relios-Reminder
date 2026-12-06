@@ -6,7 +6,6 @@
     <SolidColorBrush x:Key="AccentText" Color="#18212D"/><SolidColorBrush x:Key="Hover" Color="#303845"/>
     <SolidColorBrush x:Key="Good" Color="#89A995"/><SolidColorBrush x:Key="Warn" Color="#C3AA7D"/><SolidColorBrush x:Key="Bad" Color="#C58B8B"/>
     <Style TargetType="Window"><Setter Property="FontFamily" Value="Segoe UI"/><Setter Property="FontSize" Value="14"/><Setter Property="Background" Value="{DynamicResource Bg}"/><Setter Property="Foreground" Value="{DynamicResource Fg}"/></Style>
-    <Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Fg}"/></Style>
     <Style TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource Fg}"/><Setter Property="Background" Value="{DynamicResource Panel}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource Line}"/><Setter Property="BorderThickness" Value="1"/>

@@ -69,9 +69,15 @@ internal static class SmokeTests
             foreach (string theme in new[] { "Graphite", "Soft Slate", "Midnight", "Warm Paper", "Sistem" })
             {
                 App.ApplyTheme(theme);
-                main.UpdateLayout();
+                main.RefreshTheme();main.UpdateLayout();
                 Check("Readable foreground contrast: " + theme, Contrast(ColorOf("Fg"), ColorOf("Bg")) >= 4.5);
                 Check("Readable secondary text contrast: " + theme, Contrast(ColorOf("Muted"), ColorOf("Bg")) >= 4.5);
+                var primary=(Button)main.FindName("NewReminderButton");
+                var primaryText=Descendants<TextBlock>(primary).First();
+                Check("Rendered primary button contrast: "+theme,Contrast(((SolidColorBrush)primaryText.Foreground).Color,((SolidColorBrush)primary.Background).Color)>=4.5);
+                var navigation=(Button)main.FindName("NavAll");
+                var navigationText=Descendants<TextBlock>(navigation).First();
+                Check("Rendered selected navigation contrast: "+theme,Contrast(((SolidColorBrush)navigationText.Foreground).Color,((SolidColorBrush)navigation.Background).Color)>=4.5);
                 if (theme is "Graphite" or "Soft Slate") Capture(main, Path.Combine(Path.GetDirectoryName(reportPath)!, "main-" + theme.Replace(' ', '-') + ".png"));
             }
             App.ApplyTheme("Graphite");
@@ -203,8 +209,11 @@ internal static class SmokeTests
     private static void Capture(Window window, string path)
     {
         window.UpdateLayout();
-        var target = new RenderTargetBitmap(Math.Max(1, (int)window.ActualWidth), Math.Max(1, (int)window.ActualHeight), 96, 96, PixelFormats.Pbgra32);
-        target.Render(window);
+        var surface=(FrameworkElement)window.Content;
+        var target = new RenderTargetBitmap(Math.Max(1, (int)surface.ActualWidth), Math.Max(1, (int)surface.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+        var background=new DrawingVisual();
+        using(var drawing=background.RenderOpen())drawing.DrawRectangle(window.Background,null,new Rect(0,0,surface.ActualWidth,surface.ActualHeight));
+        target.Render(background);target.Render(surface);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(target));
         using var output = File.Create(path);
