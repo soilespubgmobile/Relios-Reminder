@@ -42,7 +42,6 @@ if (-not $OfflineBuild) {
     $restoreOptions = @('--locked-mode')
     if ($UpdateLockFiles) { $restoreOptions = @('--force-evaluate') }
     Invoke-DotNet restore $test @restoreOptions
-    Invoke-DotNet restore $app -r $Runtime -p:SelfContained=true @restoreOptions
 }
 
 Start-Transcript -Path (Join-Path $reports 'core-tests.txt') -Force | Out-Null
@@ -50,6 +49,12 @@ try {
     Invoke-DotNet run --project $test -c Release --no-restore
 } finally {
     Stop-Transcript | Out-Null
+}
+# Keep each restore next to its build: the application restore also rewrites the
+# shared core project's assets with the selected Windows runtime identifier.
+if (-not $OfflineBuild) {
+    # Quote MSBuild property switches so PowerShell forwards one argument.
+    Invoke-DotNet restore $app -r $Runtime '--property:SelfContained=true' @restoreOptions
 }
 Invoke-DotNet publish $app -c Release -r $Runtime --self-contained true --no-restore -o $output
 
