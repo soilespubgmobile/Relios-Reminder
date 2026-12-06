@@ -8,7 +8,6 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows;
-using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -72,6 +71,8 @@ internal static class AppearanceSmokeTests
             check("All main actions stay fully reachable at minimum window size", visibleActions.Length >= 6 && visibleActions.All(x => Inside(x, (FrameworkElement)main.Content)));
             check("Main search and create action stay reachable at minimum size", Inside(search, (FrameworkElement)main.Content) && Inside(primary, (FrameworkElement)main.Content));
             VerifyScrolling(check, list, "Minimum main list");
+            check("Main scrolling reveals the final reminder row",
+                list.ItemContainerGenerator.ContainerFromIndex(list.Items.Count - 1) is ListBoxItem last && Inside(last, list));
             Descendants<ScrollViewer>(list).First().ScrollToTop(); main.UpdateLayout(); Pump();
             Capture(main, Path.Combine(reportDirectory, "main-minimum.png"));
 
@@ -89,6 +90,7 @@ internal static class AppearanceSmokeTests
                 ((ListBox)main.FindName("TaskList")).Items.Count == 0 &&
                 ((FrameworkElement)main.FindName("EmptyState")).IsVisible &&
                 ((Button)main.FindName("NewReminderButton")).IsEnabled &&
+                !((FrameworkElement)main.FindName("Actions")).IsVisible &&
                 !((Button)main.FindName("EditButton")).IsEnabled);
             CheckWindowTheme(check, main, "Empty main Graphite");
             Capture(main, Path.Combine(reportDirectory, "main-empty.png"));
@@ -259,10 +261,10 @@ internal static class AppearanceSmokeTests
             bounds.Left >= -1 && bounds.Top >= -1 && bounds.Right <= surface.ActualWidth + 1 && bounds.Bottom <= surface.ActualHeight + 1;
     }
 
-    private static Color BackgroundBehind(DependencyObject element, bool includeSelf = true)
+    private static Color BackgroundBehind(DependencyObject element)
     {
         Color front = Colors.Transparent;
-        for (DependencyObject? current = includeSelf ? element : VisualTreeHelper.GetParent(element); current is not null; current = VisualTreeHelper.GetParent(current))
+        for (DependencyObject? current = element; current is not null; current = VisualTreeHelper.GetParent(current))
         {
             Brush? brush = current switch { Border b => b.Background, Panel p => p.Background, Control c => c.Background, TextBlock t => t.Background, _ => null };
             if (brush is not SolidColorBrush solid || solid.Color.A == 0) continue;
