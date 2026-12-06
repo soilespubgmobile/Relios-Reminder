@@ -2,7 +2,7 @@
 
 Çevrimdışı çalışan, Türkçe arayüzlü Windows hatırlatma uygulaması ve sade not defteri.
 
-**Sürüm: 0.2.0 aday.** Windows derleme ve test sonuçları [Actions](https://github.com/soilespubgmobile/Relios-Reminder/actions/workflows/windows-ci.yml) sayfasında, çalıştırılan kaynak değişikliğiyle birlikte görülebilir. Yeşil sonuç, otomatik senaryoların geçtiğini gösterir; her bilgisayarda kusursuzluk garantisi değildir.
+**Sürüm: 0.3.0 aday.** Windows derleme ve test sonuçları [Actions](https://github.com/soilespubgmobile/Relios-Reminder/actions/workflows/windows-ci.yml) sayfasında, çalıştırılan kaynak değişikliğiyle birlikte görülebilir. Bu sürüm için gerçek C# ve WPF sonuçları ancak ilgili çalışmanın raporlarıyla doğrulanır; önceki sürümün başarılı sonucu yeni kaynak değişikliğine taşınmaz.
 
 ## Kapsam
 
@@ -10,8 +10,11 @@
 - Bağımsız erteleme, açılışta gecikmiş alarmları yakalama, kalıcı alarm kuyruğu.
 - Atlanacak tarihler, tekrar bitiş tarihi ve sonraki 10 zamanın önizlemesi.
 - Alarm merkezi, sessiz saatler, isteğe bağlı ses tekrarı ve kritik öncelik.
-- Otomatik kaydedilen düz metin notlar; Türkçe arama, sabitleme, arşiv, çöp kutusu, metin dışa aktarımı ve nottan hatırlatma.
-- Günlük tam veri yedeği (son 30), yükseltme öncesi yedek, bütünlük kontrolü.
+- Otomatik kaydedilen düz metin notlar; Türkçe arama, sabitleme, arşiv, çöp kutusu, tek not veya toplu TXT/ZIP aktarımı ve nottan hatırlatma.
+- Alarm taramasından ayrı, iptal edilebilir tam yedekleme; son başarılı yedek zamanı ve sıra numarasına göre son 30 günlük kopya.
+- İçerik önizlemeli tam yedek geri yükleme; işlem öncesi güncel verinin korunması, eski yedeklerin ayrı kopyada dönüştürülmesi ve geri yüklenen etkin hatırlatmaların duraklatılması.
+- JSON içe aktarmada yeni, aynı ve içeriği farklı kayıtların önizlemesi; açık tercih olmadan farklı içeriklerin aktarılmaması.
+- Hatırlatmayı düzenlenebilir yeni taslak olarak çoğaltma; ikinci açılışta çalışan pencereyi öne getirme.
 - Duraklatma/silme/geri yükleme için güvenli tek adım geri alma; sınırlı işlem geçmişi.
 - Beş görünüm seçeneği; klavye kullanımı, sistem yüksek karşıtlık desteği.
 
@@ -19,7 +22,7 @@ Uygulama hesabı, internet bağlantısı veya sunucu gerektirmez. Reklam, teleme
 
 ## Kullanım
 
-Windows x64 için doğrulanmış aday paket, başarılı Actions çalışmasının `Relios-win-x64-candidate` çıktısında bulunur. İndirilen dış ZIP içindeki `Relios-win-x64.zip` dosyasını da tamamen çıkarıp `ReliosReminder.exe` çalıştırılır. Taşınabilir kullanım için `Portable.cmd` açılır. Uygulamayı ZIP içinden çalıştırmayın.
+Windows x64 için aday paket, ilgili kaynak değişikliğinin başarılı Actions çalışmasındaki `Relios-win-x64-candidate` çıktısında bulunur. İndirilen dış ZIP içindeki `Relios-win-x64.zip` dosyasını da tamamen çıkarıp `ReliosReminder.exe` çalıştırılır. Taşınabilir kullanım için `Portable.cmd` açılır. Uygulamayı ZIP içinden çalıştırmayın.
 
 Ayrı .NET kurulumu gerektirmeyen paket oluşturulur. Kaynak kodun derlenmesi için `global.json` içindeki SDK ve derleme sırasında paket kaynaklarına erişim gerekir. Programın normal çalışması çevrimdışıdır.
 

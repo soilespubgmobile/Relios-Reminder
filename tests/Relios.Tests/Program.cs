@@ -112,15 +112,15 @@ Check("Invalid settings stored by an old version use safe defaults",()=>Db((s,f)
     cmd.CommandText="INSERT INTO settings(key,value) VALUES('volume','broken'),('quiet_start','99:00'),('theme','unknown');";cmd.ExecuteNonQuery();
     Eq("65",s.Setting("volume","65"));Eq("22:00",s.Setting("quiet_start","22:00"));Eq("Graphite",s.Setting("theme","Graphite"));
 }));
-Check("Daily backup retention keeps only its own last thirty dated backups",()=>Db((s,f)=>{
+Check("Daily backup retention keeps its thirty managed backups",()=>Db((s,f)=>{
     var folder=Path.Combine(Path.GetDirectoryName(f)!,"Backups");Directory.CreateDirectory(folder);
     for(int i=1;i<=35;i++)File.WriteAllText(Path.Combine(folder,"Relios-Daily-"+t.AddDays(-i).ToString("yyyyMMdd")+".db"),"older backup");
     var unrelated=Path.Combine(folder,"personal.txt");File.WriteAllText(unrelated,"untouched");
     var invalid=Path.Combine(folder,"Relios-Daily-20261340.db");File.WriteAllText(invalid,"untouched");
     s.DailyBackup(t.Date);
-    Eq(30,Directory.EnumerateFiles(folder,"Relios-Daily-????????.db").Count(p=>p!=invalid));
+    Eq(30,Directory.EnumerateFiles(folder,"Relios-Daily-*.db").Count(p=>p!=invalid));
     Eq("untouched",File.ReadAllText(unrelated));Eq("untouched",File.ReadAllText(invalid));
-    using var backup=new Store(Path.Combine(folder,"Relios-Daily-"+t.ToString("yyyyMMdd")+".db"));Eq("ok",backup.CheckIntegrity());
+    using var backup=new Store(Directory.EnumerateFiles(folder,"Relios-Daily-*-"+t.ToString("yyyyMMdd")+".db").Single());Eq("ok",backup.CheckIntegrity());
 }));
 Check("Diagnostic report does not expose contents or paths",()=>Db((s,f)=>{
     s.Save(R(t) with{Title="SECRET_TITLE",Notes="SECRET_CONTENT"});s.GenerateDue(U(t),utc);
@@ -207,6 +207,9 @@ Check("Rejected future schema does not change the original database bytes",()=>{
 
 NoteTests.Run(Check,temp);
 WorkerTests.Run(Check,temp);
+BackupTests.Run(Check,temp);
+TransferTests.Run(Check,temp);
+RecoveryTests.Run(Check,temp);
 
 try{Directory.Delete(temp,true);}catch{}
 Console.WriteLine($"{count-failed}/{count} passed; {failed} failed.");return failed==0?0:1;

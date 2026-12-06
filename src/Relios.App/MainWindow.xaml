@@ -27,7 +27,7 @@
         <StackPanel Grid.Row="1" Margin="0,12,0,0">
           <Button Content="Ayarlar" Style="{StaticResource Nav}" Click="SettingsClick"/>
           <Button Content="Test alarmı" Style="{StaticResource Nav}" Click="TestClick"/>
-          <TextBlock Text="v0.2.0  •  Çevrimdışı" FontSize="11" Foreground="{DynamicResource Muted}" Margin="8,14,0,0"/>
+          <TextBlock Text="v0.3.0  •  Çevrimdışı" FontSize="11" Foreground="{DynamicResource Muted}" Margin="8,14,0,0"/>
         </StackPanel>
       </Grid>
     </Border>
@@ -65,6 +65,7 @@
       </Grid>
       <WrapPanel Grid.Row="4" x:Name="Actions" Margin="0,12,0,10">
         <Button x:Name="EditButton" Content="Düzenle" Click="EditClick" Margin="0,0,6,5"/>
+        <Button x:Name="DuplicateButton" Content="Çoğalt" Click="DuplicateClick" Margin="0,0,6,5"/>
         <Button x:Name="DoneButton" Content="Tamamla" Click="DoneClick" Margin="0,0,6,5"/>
         <Button x:Name="PauseButton" Content="Duraklat" Click="PauseClick" Margin="0,0,6,5"/>
         <Button x:Name="DeleteButton" Content="Çöp kutusuna taşı" Click="DeleteClick" Margin="0,0,6,5"/>

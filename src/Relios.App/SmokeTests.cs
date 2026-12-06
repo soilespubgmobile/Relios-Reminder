@@ -159,6 +159,7 @@ internal static class SmokeTests
             Check("Custom snooze retains original target during list refresh",customTarget==first.Id);
             alarm.CloseForExit();alarm=null;
             Pump();
+            FeatureSmokeTests.Run(Check,dataDirectory,Path.GetDirectoryName(reportPath)!);
             Check("WPF bindings report no errors", bindingErrors.Messages.Count == 0);
             Check("Database integrity after UI scenarios", store.CheckIntegrity() == "ok");
             report.AppendLine($"RESULT: {passed}/{passed} PASS");

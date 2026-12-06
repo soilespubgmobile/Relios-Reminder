@@ -6,6 +6,8 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -50,6 +52,7 @@ internal sealed class NotesWindow : Window
     private bool loading;
     private bool refreshing;
     private bool changingView;
+    private bool bulkExportRunning;
 
     internal NotesWindow(Store store, Action<Note> createReminder)
     {
@@ -72,6 +75,7 @@ internal sealed class NotesWindow : Window
         var sidebar = new DockPanel { Margin = new Thickness(0, 0, 18, 0) };
         var navigation = new StackPanel();
         navigation.Children.Add(Ui.Button("+ Yeni not", NewNote, true));
+        navigation.Children.Add(Ui.Button("Tüm notları dışa aktar", ExportAll));
         Ui.Field(navigation, "Görünüm", view);
         Ui.Field(navigation, "Başlıkta ve metinde ara", search);
         navigation.Children.Add(count);
@@ -141,6 +145,11 @@ internal sealed class NotesWindow : Window
     internal bool TrySavePending()
     {
         saveTimer.Stop();
+        if (bulkExportRunning)
+        {
+            status.Text = "Toplu aktarım sürüyor. Tamamlanmasını bekle veya aktarım penceresinden iptal et.";
+            return false;
+        }
         if (!dirty || current is null) return true;
         try
         {
@@ -352,6 +361,97 @@ internal sealed class NotesWindow : Window
         }
         catch (Exception ex) { Ui.Error(this, ex); }
         finally { try { if (File.Exists(temporary)) File.Delete(temporary); } catch (Exception ex) { App.Log(ex); } }
+    }
+
+    private void ExportAll()
+    {
+        if (!TrySavePending()) return;
+        var dialog = new BulkExportWindow(store, active => bulkExportRunning = active) { Owner = this };
+        if (dialog.ShowDialog() == true)
+        {
+            status.Text = $"{dialog.ExportedCount:N0} not okunabilir metin dosyaları olarak ZIP paketine aktarıldı.";
+            status.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        }
+    }
+
+    private sealed class BulkExportWindow : Window
+    {
+        private readonly Store store;
+        private readonly Action<bool> setRunning;
+        private readonly CheckBox includeArchive = Ui.Check("Arşivdeki notları dahil et", true);
+        private readonly CheckBox includeTrash = Ui.Check("Çöp kutusundaki notları da dahil et", false);
+        private readonly TextBlock progress = Ui.Text("", 13, "Muted");
+        private readonly Button start;
+        private readonly Button cancel;
+        private CancellationTokenSource? cancellation;
+        private bool running;
+        private bool closeRequested;
+        internal int ExportedCount { get; private set; }
+
+        internal BulkExportWindow(Store store, Action<bool> setRunning)
+        {
+            this.store = store; this.setRunning = setRunning;
+            Ui.Window(this, "Notları dışa aktar · Relios Reminder", 510, 370);
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            var body = Ui.Body("Tüm notları dışa aktar", "Notların tamamı başlıkları ve metinleri korunarak normal metin dosyalarına aktarılır. ZIP paketini Relios olmadan da açabilirsin.");
+            body.Children.Add(Ui.Text("Arama filtresi ve listedeki gösterim sınırı aktarımı kısıtlamaz. Etkin notların tamamı dahil edilir.", 12, "Muted"));
+            body.Children.Add(includeArchive); body.Children.Add(includeTrash); body.Children.Add(progress);
+            var actions = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
+            start = Ui.Button("Dışa aktar", () => _ = ExportAsync(), true);
+            cancel = Ui.Button("Vazgeç", RequestClose);
+            actions.Children.Add(start); actions.Children.Add(cancel); body.Children.Add(actions);
+            Content = Ui.Scroll(body);
+            Closing += (_, args) =>
+            {
+                if (!running) return;
+                args.Cancel = true; closeRequested = true; cancellation?.Cancel();
+                progress.Text = "Aktarım iptal ediliyor…";
+            };
+        }
+
+        private void RequestClose()
+        {
+            if (!running) { Close(); return; }
+            closeRequested = true; cancellation?.Cancel(); progress.Text = "Aktarım iptal ediliyor…";
+        }
+
+        private async Task ExportAsync()
+        {
+            if (running) return;
+            var picker = new SaveFileDialog
+            {
+                Title = "Notları topluca dışa aktar", Filter = "Not paketi (*.zip)|*.zip", DefaultExt = ".zip",
+                AddExtension = true, FileName = $"Relios-Notlar-{DateTime.Now:yyyyMMdd-HHmmss}.zip", OverwritePrompt = false
+            };
+            if (picker.ShowDialog(this) != true) return;
+            bool archive = includeArchive.IsChecked == true, trash = includeTrash.IsChecked == true;
+            cancellation = new CancellationTokenSource(); var token = cancellation.Token;
+            running = true; setRunning(true); closeRequested = false;
+            start.IsEnabled = includeArchive.IsEnabled = includeTrash.IsEnabled = false;
+            cancel.Content = "İptal et"; progress.Text = "Notlar aktarılıyor…";
+            progress.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            try
+            {
+                var updates = new Progress<int>(count => progress.Text = $"{count:N0} not aktarıldı…");
+                ExportedCount = await Task.Run(() => store.ExportNotesZip(picker.FileName, archive, trash, token, updates));
+                running = false; setRunning(false); DialogResult = true;
+            }
+            catch (OperationCanceledException) { progress.Text = "Aktarım iptal edildi. Tamamlanmamış bir paket kaydedilmedi."; }
+            catch (Exception)
+            {
+                progress.Text = File.Exists(picker.FileName)
+                    ? "Bu dosya zaten var. Mevcut dosya değiştirilmedi; farklı bir ad seç."
+                    : "Notlar aktarılamadı. Yazılabilir bir konum ve farklı bir dosya adı seçip tekrar dene. Notların programda korunuyor.";
+                progress.SetResourceReference(TextBlock.ForegroundProperty, "Bad");
+            }
+            finally
+            {
+                running = false; setRunning(false); cancellation.Dispose(); cancellation = null;
+                start.IsEnabled = includeArchive.IsEnabled = includeTrash.IsEnabled = true;
+                cancel.Content = "Kapat";
+                if (closeRequested) Close();
+            }
+        }
     }
 
     private void OnClosing(object? sender, CancelEventArgs args)

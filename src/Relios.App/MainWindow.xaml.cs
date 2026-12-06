@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -19,6 +20,7 @@ namespace Relios.App;
 public partial class MainWindow:Window
 {
     private readonly Store store;
+    private readonly bool servicesEnabled;
     private readonly AlarmWorker? worker;
     private readonly Forms.NotifyIcon? tray;
     private readonly System.Drawing.Icon? trayIcon;
@@ -37,9 +39,9 @@ public partial class MainWindow:Window
     private sealed record Row(Reminder Item,string Title,string Details,string When,string RepeatText,string Status,Brush StatusBrush,DateTimeOffset? Next);
     private sealed record HistoryRow(string Title,string Action,string At);
 
-    public MainWindow(Store s, bool enableServices = true)
+    public MainWindow(Store s, bool enableServices = true, bool restored = false)
     {
-        store=s;InitializeComponent();
+        store=s;servicesEnabled=enableServices;InitializeComponent();
         alarm=new AlarmWindow(AlarmActionRequested,store.Setting,(items,now)=>{if(store.RecordShown(items,now)>0)Interlocked.Exchange(ref snapshotDirty,1);});
         if(enableServices)
         {
@@ -53,14 +55,16 @@ public partial class MainWindow:Window
         menu.Items.Add("Çıkış",null,(_,_)=>Dispatcher.BeginInvoke(new Action(()=>ExitApp(false))));
         tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Dispatcher.BeginInvoke(new Action(ShowMain));
         }
+        if(restored)view="Paused";
         ready=true;Reload();SelectNav();
+        if(restored)Subtitle.Text="Yedek geri yüklendi. Tarihleri gözden geçirerek istediğin hatırlatmayı etkinleştirebilirsin.";
         if(enableServices) worker=new AlarmWorker(store,Publish,WorkerError,maintenanceError:App.Log);
         SystemEvents.TimeChanged+=ClockChanged;SystemEvents.PowerModeChanged+=PowerChanged;
         Application.Current.SessionEnding+=SessionEnding;PreviewKeyDown+=Hotkey;
     }
     private Brush BrushFor(string key)=>(Brush)FindResource(key);
     private Reminder? Selected=>(TaskList.SelectedItem as Row)?.Item;
-    private void ShowMain(){if(exiting)return;Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();}
+    internal void ShowMain(){if(exiting)return;Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();foreach(Window owned in OwnedWindows)if(owned.IsVisible){if(owned.WindowState==WindowState.Minimized)owned.WindowState=WindowState.Normal;owned.Activate();}}
     private void Hotkey(object sender,KeyEventArgs e)
     {
         if(e.Key==Key.N&&Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;Edit(null);}
@@ -87,6 +91,7 @@ public partial class MainWindow:Window
                 bool maintenanceIssue=worker?.MaintenanceIssue!=null&&store.Setting("auto_backup","1")=="1";
                 HealthText.Text=maintenanceIssue?"Alarmlar aktif · yedekleme yeniden denenecek":"Alarm motoru aktif";
                 HealthDot.Fill=BrushFor(maintenanceIssue?"Warn":"Good");
+                HealthText.ToolTip=worker?.LastSuccessfulScanUtc is {} scan ? "Son başarılı alarm kontrolü: "+scan.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss",tr) : "Alarm kontrolü bekleniyor.";
                 if(Interlocked.Exchange(ref snapshotDirty,0)==1||now-lastRefresh>=TimeSpan.FromSeconds(30)||now<lastRefresh||lastDay!=DateTime.Today){lastRefresh=now;lastDay=DateTime.Today;Reload();}
                 alarm.Update(store.Ready(now));
             }catch(Exception ex){App.Log(ex);HealthText.Text="Bildirim hatası; tekrar denenecek";HealthDot.Fill=BrushFor("Bad");}
@@ -144,17 +149,22 @@ public partial class MainWindow:Window
     private void SelectionChanged(object sender,SelectionChangedEventArgs e)
     {
         if(!ready)return;UndoButton.IsEnabled=undoBefore!=null;var r=Selected;bool trash=view=="Trash";
-        EditButton.Visibility=DoneButton.Visibility=PauseButton.Visibility=DeleteButton.Visibility=trash?Visibility.Collapsed:Visibility.Visible;RestoreButton.Visibility=PurgeButton.Visibility=trash?Visibility.Visible:Visibility.Collapsed;
-        EditButton.IsEnabled=DeleteButton.IsEnabled=RestoreButton.IsEnabled=PurgeButton.IsEnabled=r!=null;
+        EditButton.Visibility=DuplicateButton.Visibility=DoneButton.Visibility=PauseButton.Visibility=DeleteButton.Visibility=trash?Visibility.Collapsed:Visibility.Visible;RestoreButton.Visibility=PurgeButton.Visibility=trash?Visibility.Visible:Visibility.Collapsed;
+        EditButton.IsEnabled=DuplicateButton.IsEnabled=DeleteButton.IsEnabled=RestoreButton.IsEnabled=PurgeButton.IsEnabled=r!=null;
         DoneButton.IsEnabled=r?.State==ReminderState.Active;PauseButton.IsEnabled=r!=null&&r.State!=ReminderState.Completed;PauseButton.Content=r?.State==ReminderState.Paused?"Etkinleştir":"Duraklat";
     }
     private void NewClick(object sender,RoutedEventArgs e)=>Edit(null);
     private void EditClick(object sender,RoutedEventArgs e){if(Selected is {} r)Edit(r);}
+    private void DuplicateClick(object sender,RoutedEventArgs e)
+    {
+        if(Selected is {} r && !r.Deleted)
+            Edit(null,r with{Id=0,Due=r.Anchor,SnoozeUntil=null,State=ReminderState.Active,Deleted=false,Scheduled=true},true);
+    }
     private void EditDoubleClick(object sender,MouseButtonEventArgs e){if(view!="Trash"&&Selected is {} r)Edit(r);}
-    private void Edit(Reminder? item, Reminder? template = null)
+    private void Edit(Reminder? item, Reminder? template = null, bool duplicate = false)
     {
         if(busy||exiting)return;busy=true;
-        try{var dlg=new EditorWindow(item,(r,reset)=>{store.Save(r,item==null?"Oluşturuldu":"Düzenlendi",item,reset);ClearUndo();view="All";SelectNav();Reload();worker?.Wake();return true;},template){Owner=this};dlg.ShowDialog();}
+        try{var dlg=new EditorWindow(item,(r,reset)=>{store.Save(r,item==null?"Oluşturuldu":"Düzenlendi",item,reset);ClearUndo();view="All";SelectNav();Reload();worker?.Wake();return true;},template,duplicate){Owner=this};dlg.ShowDialog();}
         catch(Exception ex){ShowError(ex);}finally{busy=false;}
     }
     private void DoneClick(object sender,RoutedEventArgs e)=>Mutate(r=>{store.Finish(r.Id,false,DateTimeOffset.UtcNow,TimeZoneInfo.Local);ClearUndo();});
@@ -197,10 +207,81 @@ public partial class MainWindow:Window
         var w=new AlarmWindow((_,_,_)=>{Dispatcher.BeginInvoke(new Action(()=>{if(testAlarm!=null){testAlarm.CloseForExit();testAlarm=null;}}));return true;},store.Setting);
         testAlarm=w;w.Update(new(){new PendingAlarm(-1,-1,"Test alarmı","Bu bir testtir; hatırlatma veya geçmiş kaydı oluşturmaz.","Test","Normal",DateTime.Now,DateTimeOffset.UtcNow,true,false)});w.Reveal();
     });
-    private void SettingsClick(object sender,RoutedEventArgs e)
+    private async void SettingsClick(object sender,RoutedEventArgs e)
     {
         if(busy||exiting)return;busy=true;
-        try{new SettingsWindow(store){Owner=this}.ShowDialog();RefreshTheme();worker?.Wake();}catch(Exception ex){ShowError(ex);}finally{busy=false;}
+        try
+        {
+            var settings=new SettingsWindow(store){Owner=this};settings.ShowDialog();
+            if(settings.RestoreRequest is {} prepared)
+            {
+                using(prepared)await RestoreDatabase(prepared);
+                return;
+            }
+            RefreshTheme();worker?.Wake();
+        }
+        catch(Exception ex){ShowError(ex);}finally{busy=false;}
+    }
+    internal async Task RestoreDatabase(PreparedRestore prepared, bool showResult = true)
+    {
+        if(notesWindow!=null&&!notesWindow.TrySavePending()){notesWindow.Show();notesWindow.Activate();return;}
+        var path=store.DatabasePath;
+        using var cancellation=new CancellationTokenSource();
+        var progress=new Window();Ui.Window(progress,"Relios Reminder · Geri yükleniyor",470,260);
+        progress.ResizeMode=ResizeMode.NoResize;
+        var body=Ui.Body("Veriler geri yükleniyor","İşlem tamamlandığında program yeniden açılacak. Mevcut verinin ayrı yedeği korunur.");
+        var status=Ui.Text("Hazırlanıyor…",13,"Muted");body.Children.Add(status);
+        var cancel=Ui.Button("İptal",()=>{cancellation.Cancel();status.Text="İşlemin güvenli biçimde durması bekleniyor…";});body.Children.Add(cancel);
+        progress.Content=Ui.Scroll(body);bool mayClose=false;
+        progress.Closing+=(_,e)=>{if(!mayClose){e.Cancel=true;cancellation.Cancel();status.Text="İşlemin güvenli biçimde durması bekleniyor…";}};
+        Exception? failure=null;bool restored=false;
+        progress.Show();
+        try
+        {
+            // Close all user windows/worker handles before touching the active database.
+            CloseResources();store.Dispose();Hide();
+            status.Text="Yedek doğrulanıyor ve uygulanıyor…";
+            try
+            {
+                await Task.Run(()=>Recovery.Apply(prepared,path,cancellation.Token));
+                restored=true;
+            }
+            catch(Exception ex)
+            {
+                failure=ex;
+                var recovered=await Task.Run(()=>Recovery.RecoverInterrupted(path));
+                restored=recovered.Outcome==RestoreRecoveryOutcome.Restored;
+            }
+            Store? replacementStore=null;
+            try
+            {
+                replacementStore=new Store(path);
+                App.ApplyTheme(replacementStore.Setting("theme","Graphite"));
+                var replacement=new MainWindow(replacementStore,servicesEnabled,restored);
+                Application.Current.MainWindow=replacement;replacement.Show();
+                replacementStore=null; // The new main window owns this Store now.
+                mayClose=true;progress.Close();Close();
+                if(!showResult && failure!=null && !restored)throw new InvalidOperationException("Geri yükleme uygulanamadı.",failure);
+                if(showResult && restored)
+                    MessageBox.Show(replacement,"Yedek geri yüklendi. Hatırlatmalar duraklatılmış durumda; tarihlerini gözden geçirerek istediğini etkinleştirebilirsin. Önceki verinin yedeği de korundu.","Geri yükleme tamamlandı",MessageBoxButton.OK,MessageBoxImage.Information);
+                else if(showResult && failure is OperationCanceledException)
+                    MessageBox.Show(replacement,"Geri yükleme iptal edildi. İşlem öncesindeki verilerinle devam ediliyor.","Geri yükleme iptal edildi",MessageBoxButton.OK,MessageBoxImage.Information);
+                else if(showResult && failure!=null)
+                {
+                    App.Log(failure);
+                    MessageBox.Show(replacement,"Geri yükleme tamamlanamadı. İşlem öncesindeki verilerinle devam ediliyor.\n\n"+failure.Message,"Geri yükleme tamamlanamadı",MessageBoxButton.OK,MessageBoxImage.Warning);
+                }
+            }
+            finally{replacementStore?.Dispose();}
+        }
+        catch(Exception ex)
+        {
+            if(!showResult)throw;
+            App.Log(ex);
+            MessageBox.Show(progress,"Program verileri açılamadı. Mevcut dosyalar ve geri dönüş yedeği korundu; programı yeniden açtığında geri yükleme durumu denetlenecek.\n\n"+ex.Message,"Geri yükleme durumu",MessageBoxButton.OK,MessageBoxImage.Error);
+            Application.Current.Shutdown(1);
+        }
+        finally{mayClose=true;if(progress.IsVisible)progress.Close();}
     }
     private void OnClosing(object? sender,CancelEventArgs e){if(exiting)return;e.Cancel=true;Hide();}
     private void ExitApp(bool sessionEnding)
@@ -213,12 +294,13 @@ public partial class MainWindow:Window
     }
     private void CloseResources()
     {
+        if(exiting)return;
         exiting=true;SystemEvents.TimeChanged-=ClockChanged;SystemEvents.PowerModeChanged-=PowerChanged;Application.Current.SessionEnding-=SessionEnding;
         worker?.Dispose();notesWindow?.Close();alarm.CloseForExit();testAlarm?.CloseForExit();
         if(tray!=null){tray.Visible=false;tray.ContextMenuStrip?.Dispose();tray.Dispose();}trayIcon?.Dispose();
     }
-    internal void CloseForSmoke()
+    internal void CloseForSmoke(bool disposeStore = false)
     {
-        CloseResources();Close();
+        CloseResources();if(disposeStore)store.Dispose();Close();
     }
 }

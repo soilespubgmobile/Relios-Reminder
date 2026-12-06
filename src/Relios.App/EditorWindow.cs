@@ -11,6 +11,7 @@ namespace Relios.App;
 internal sealed class EditorWindow : Window
 {
     private readonly Reminder? original;
+    private readonly DateTime? duplicateAnchor;
     private readonly Func<Reminder, bool, bool> save;
     private readonly TextBox title, date, time, notes, category, interval, end, exceptions;
     private readonly ComboBox repeat, priority;
@@ -21,14 +22,17 @@ internal sealed class EditorWindow : Window
     private bool dirty, committed;
     private static readonly string[] RepeatNames = { "Tek sefer", "Dakikalık", "Saatlik", "Günlük", "Haftalık", "Aylık", "Yıllık", "Hafta içi", "Seçili günler", "Ayın son günü", "Ayın sıralı günü" };
 
-    internal EditorWindow(Reminder? item, Func<Reminder, bool, bool> save, Reminder? template = null)
+    internal EditorWindow(Reminder? item, Func<Reminder, bool, bool> save, Reminder? template = null, bool duplicate = false)
     {
         original = item;
+        duplicateAnchor = duplicate ? template?.Anchor : null;
         this.save = save;
         var data = item ?? template;
         Ui.Window(this, item == null ? "Yeni hatırlatma" : "Hatırlatmayı düzenle", 520, 700);
-        var root = Ui.Body(Title, "Başlık, tarih ve saat yeterli. Diğer seçenekler isteğe bağlı.");
-        var initial = item?.Anchor ?? (template?.Anchor > DateTime.Now ? template.Anchor : DateTime.Now.AddMinutes(10));
+        var root = Ui.Body(Title, duplicate ? "Kopya henüz kaydedilmedi. Tarih, saat ve tekrar bitişini gözden geçir. Geçmiş ve ertelemeler kopyalanmaz." : "Başlık, tarih ve saat yeterli. Diğer seçenekler isteğe bağlı.");
+        // Keep the recurrence anchor when duplicating (31st, leap day, nth weekday).
+        // A past anchor is displayed honestly and requires the normal explicit confirmation.
+        var initial = item?.Anchor ?? (duplicate && template!=null ? template.Anchor : template?.Anchor > DateTime.Now ? template.Anchor : DateTime.Now.AddMinutes(10));
         title = Ui.Input(data?.Title ?? "");
         date = Ui.Input(initial.ToString("dd.MM.yyyy"), 10);
         time = Ui.Input(initial.ToString("HH:mm"), 5);
@@ -149,8 +153,9 @@ internal sealed class EditorWindow : Window
 
     private (Reminder Result, bool Changed) Build()
     {
-        var anchor = original != null && date.Text.Trim() == original.Anchor.ToString("dd.MM.yyyy") && time.Text.Trim() == original.Anchor.ToString("HH:mm")
-            ? original.Anchor
+        var priorAnchor = original?.Anchor ?? duplicateAnchor;
+        var anchor = priorAnchor is {} precise && date.Text.Trim() == precise.ToString("dd.MM.yyyy") && time.Text.Trim() == precise.ToString("HH:mm")
+            ? precise
             : Ui.ParseDate(date.Text).Add(Ui.ParseTime(time.Text));
         var mode = (RepeatKind)repeat.SelectedIndex;
         int step = 1;

@@ -1,32 +1,50 @@
-Relios Reminder 0.2.0 — Doğrulama durumu
+Relios Reminder 0.3.0 — Doğrulama durumunun okunması
 
-Bu dosya sabit bir 'her şey geçti' etiketi değildir. Gerçek sonuçlar GitHub Actions
-çalışmasının kaynak commit'iyle birlikte artifacts/ altındaki raporlarda üretilir:
+Bu dosya sabit bir “her şey geçti” etiketi değildir. Sonuç, çalıştırılan kaynak
+commit'i ve o çalışmanın kaydettiği raporlarla birlikte değerlendirilir:
 https://github.com/soilespubgmobile/Relios-Reminder/actions/workflows/windows-ci.yml
 
+Bu sürümün kaynak hazırlığı sırasında yerel kaynak/SQL kontrolü çalıştırıldı:
+17/17 geçti. Bu sonuç C# derlemesi veya Windows uygulama çalıştırması değildir.
+0.3.0 için C# ve WPF başarı sayıları bu dosyada önceden ilan edilmez; aşağıdaki
+gerçek CI çıktıları oluşmadan bu katmanlar geçmiş sayılmaz.
+
 1) tools/verify_source.py
-   Yerelde çalıştırıldı: 17/17 geçti.
-   XML, WAV, gerçek şema SQL'i, migration, işlem geri alma, alarm kalıcılığı,
-   bağımsız erteleme, notların yedeği, kapanma öncesi commit ve kaynak ağ API taraması.
-   C# veya Windows çalıştırması değildir.
+   XML, WAV, şema SQL'i, geçişler, işlem geri alma, alarm kalıcılığı,
+   bağımsız erteleme, notların yedeği, commit öncesi kapanma ve kaynak ağ API
+   taraması. Sonuç Actions adım günlüğünde bulunur. Ağ API kaynak taraması,
+   işletim sistemi düzeyinde ağ trafiği gözlemi değildir.
 
 2) tests/Relios.Tests
-   Gerçek .NET konsol senaryoları. Her çalışmanın artifacts/core-tests.txt dosyası
-   gerçek sayıyı ve sonucu verir. Çalıştırılmadan geçmiş sayılmaz.
+   Gerçek .NET konsol senaryoları, Windows runner üzerinde çalıştırılır.
+   Rapor: artifacts/core-tests.txt
+   Test adları, PASS/FAIL satırları, gerçek toplam ve süreç çıkış kodu kontrol edilir.
+   Temel takvim/kalıcılık/not senaryolarına ek olarak bu sürüm; aktarım önizlemesi,
+   farklı içerikler, toplu not aktarımı, geri yükleme, adımlı yedek sırasında
+   eşzamanlı alarm yazısı, iptal ve saatten bağımsız yedek saklamayı kapsar.
 
 3) ReliosReminder.exe --smoke-test
-   Windows'ta yeni geçici veritabanıyla gerçek WPF pencereleri ve düğmeler:
-   liste, Türkçe arama, durum geri alma, temalar/kontrast, tekrar açılır listesi,
-   not kayıt/çatışma/kapanış, alarm gösterme/erteleme/tamamlama ve binding kontrolleri.
-   Rapor: artifacts/wpf-smoke-win-x64.txt. Örnek ekran PNG'leri aynı klasördedir.
+   Windows'ta yeni geçici veritabanıyla gerçek yayımlanmış WPF uygulaması çalışır.
+   Rapor: artifacts/wpf-smoke-win-x64.txt
+   Örnek ekran PNG'leri aynı rapor klasöründedir.
+   Hangi pencere ve etkileşimin sınandığı rapordaki test adlarından okunur.
+   Bir ekranın açılması, o ekranın bütün hata ve kapanış yollarının geçtiği
+   anlamına gelmez. Test sesi kapalıdır; gerçek kullanıcı verisi kullanılmaz.
 
 4) Paketleme
-   Konsol ve yerel mimari WPF kontrolü başarısızsa aday ZIP yayımlanmaz.
-   Başarılı paketin SHA-256 özeti ayrıca üretilir.
+   Konsol veya yerel mimari WPF kontrolü başarısızsa aday ZIP yayımlanmaz.
+   Başarılı paketin SHA-256 özeti ayrıca oluşturulur. Paket ve test raporlarının
+   aynı kaynak commit'ine ait olduğu doğrulanmalıdır.
+
+Önceki sürümler:
+   0.2.0 veya daha önceki başarılı test sayıları 0.3.0 doğrulaması yerine geçmez.
+   Önceki çalışmalar yalnızca kendi kaynak commit'leri için tarihsel kanıttır.
 
 Testlerin sınırı:
-- Gerçek hoparlör sesi ve kullanıcı cihazındaki ses düzeyi ölçülmedi.
-- Fiziksel uyku/uyanma ve Windows'un gerçek kapanış olayı test edilmedi.
-- Her monitör/DPI/erişilebilirlik yazılımı ve uzun süreli çalışma doğrulanmadı.
+- Gerçek hoparlör sesi ve kullanıcı cihazındaki ses düzeyi ölçülmez.
+- Fiziksel uyku/uyanma ve Windows'un gerçek kapanış olayı CI'dan çıkarılamaz.
+- Her monitör/DPI/erişilebilirlik yazılımı ve uzun süreli çalışma doğrulanmaz.
+- Kontrollü kesinti senaryoları bütün donanım veya dosya sistemi arızaları değildir.
 - Linux kaynak/SQL kontrolü, gerçek Windows testinin yerine sayılmaz.
-- Sıfır hata veya ömür boyu bakım gerektirmeme garantisi verilemez.
+- ARM64 çapraz yayımlama, ARM64 üzerinde çalıştırma testi değildir.
+- Sıfır hata veya ömür boyu bakım gerektirmeme garantisi verilmez.

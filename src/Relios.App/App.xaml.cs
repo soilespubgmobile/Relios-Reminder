@@ -10,9 +10,8 @@ namespace Relios.App;
 
 public partial class App : Application
 {
-    private Mutex? mutex;
+    private LocalInstance? instance;
     private static readonly object LogGate=new();
-    private bool owns;
     public static string DataFolder { get; private set; } = "";
     public static bool Portable { get; private set; }
     public static string LogFile => Path.Combine(DataFolder,"error.log");
@@ -20,6 +19,14 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // An isolated child-process probe used by Windows CI; it never opens user data.
+        if(e.Args.Length>0 && e.Args[0]=="--activation-probe")
+        {
+            if(e.Args.Length!=2 || !Guid.TryParseExact(e.Args[1],"N",out var probe)){Shutdown(2);return;}
+            using var probeInstance=new LocalInstance(@"Local\ReliosSmoke_"+probe.ToString("N"),()=>{});
+            Shutdown(!probeInstance.IsPrimary && LocalInstance.SignalExisting(probeInstance.Name,TimeSpan.FromSeconds(3))?0:1);
+            return;
+        }
         if(e.Args.Length>0&&string.Equals(e.Args[0],"--smoke-test",StringComparison.OrdinalIgnoreCase))
         {
             if(e.Args.Length!=2){Shutdown(2);return;}
@@ -32,14 +39,28 @@ public partial class App : Application
             Portable = e.Args.Contains("--portable",StringComparer.OrdinalIgnoreCase);
             DataFolder = Portable ? Path.Combine(AppContext.BaseDirectory,"Data") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ReliosReminder");
             // Per-user, per-session instance; no administrator privileges or services.
-            mutex = new Mutex(true, @"Local\ReliosReminder_" + Environment.UserName, out owns);
-            if(!owns) { MessageBox.Show("Relios Reminder zaten çalışıyor. Saatin yanındaki simgeden açabilirsin.","Relios Reminder"); Shutdown(); return; }
-            var store = new Store(Path.Combine(DataFolder,"reminders.db"));
+            instance = new LocalInstance(@"Local\ReliosReminder_" + Environment.UserName,()=>Dispatcher.BeginInvoke(new Action(()=>
+            {
+                if(MainWindow is MainWindow main)main.ShowMain();
+            })));
+            if(!instance.IsPrimary)
+            {
+                if(!e.Args.Contains("--tray",StringComparer.OrdinalIgnoreCase) && !LocalInstance.SignalExisting(instance.Name,TimeSpan.FromSeconds(3)))
+                    MessageBox.Show("Relios Reminder zaten çalışıyor. Penceresi henüz açılamadı; saatin yanındaki simgeden açabilirsin.","Relios Reminder");
+                Shutdown();return;
+            }
+            var databasePath=Path.Combine(DataFolder,"reminders.db");
+            var recovery=Recovery.RecoverInterrupted(databasePath);
+            var store = new Store(databasePath);
             try
             {
                 ApplyTheme(store.Setting("theme","Graphite"));
-                MainWindow = new MainWindow(store);
-                if(!e.Args.Contains("--tray",StringComparer.OrdinalIgnoreCase)) MainWindow.Show();
+                MainWindow = new MainWindow(store,restored:recovery.Outcome==RestoreRecoveryOutcome.Restored);
+                if(recovery.Outcome!=RestoreRecoveryOutcome.None || !e.Args.Contains("--tray",StringComparer.OrdinalIgnoreCase)) MainWindow.Show();
+                if(recovery.Outcome!=RestoreRecoveryOutcome.None)
+                    MessageBox.Show(MainWindow,recovery.Outcome==RestoreRecoveryOutcome.Restored
+                        ? "Önceki geri yükleme tamamlanmış. Hatırlatmalar duraklatıldı; tarihlerini gözden geçirerek istediğini etkinleştirebilirsin."
+                        : "Önceki geri yükleme tamamlanmamış. İşlem öncesindeki verilerinle devam ediliyor.","Geri yükleme durumu",MessageBoxButton.OK,MessageBoxImage.Information);
             }
             catch { store.Dispose(); throw; }
         }
@@ -87,6 +108,6 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        if(owns) mutex?.ReleaseMutex(); mutex?.Dispose(); base.OnExit(e);
+        instance?.Dispose(); base.OnExit(e);
     }
 }
