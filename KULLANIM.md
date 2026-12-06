@@ -1,10 +1,14 @@
-# Relios Reminder 0.3.0 — Kullanım
+# Relios Reminder 0.4.0 — Kullanım
 
 Relios, çevrimdışı bir Windows hatırlatma uygulaması ve not defteridir. Hesap veya internet istemez. Kullanıcı dosyalarını taramaz; disk temizliği, disk sağlığı veya işletim sistemi bakım işlevi yoktur. Kendi veritabanını, yedeklerini ve sınırlı hata günlüğünü yönetir.
 
 ## Başlatma
 
-Aday paket ZIP dosyasını tamamen çıkarın. `ReliosReminder.exe` uygulamayı normal veri klasörüyle açar. `Portable.cmd` dosyası, programın yanındaki `Data` klasörünü kullanan taşınabilir modu açar. Program klasöründe yazma izni gerekir. Uygulamayı doğrudan ZIP içinden açmayın.
+Uygulama **tek EXE dosyası** olarak dağıtılır. `ReliosReminder.exe` dosyasına çift tıklayın; kurulum veya ayrıca .NET yüklemek gerekmez. GitHub çıktısından ZIP içinde indirdiyseniz önce EXE’yi normal bir klasöre çıkarın. Doğrudan verilen EXE için arşiv açma adımı yoktur.
+
+Tek EXE, uygulamanın kendi verilerini dosyaya kaydetmesini engellemez. Hatırlatmalar ve notlar aşağıdaki veri klasöründe tutulur; çalışma zamanının yerel bileşenleri ilk açılışta Windows geçici klasörü altında otomatik açılır. Gömülü alarm sesi gerektiğinde programın kendi `Cache` klasörüne yazılır. Bunlar için ayrı dosya indirmeniz gerekmez.
+
+Taşınabilir veri modu gerekiyorsa kısayolun hedefinin sonuna `--portable` ekleyin; örneğin `"C:\Relios\ReliosReminder.exe" --portable`. Bu mod EXE’nin yanındaki `Data` klasörünü kullanır ve program klasöründe yazma izni ister. Normal kullanım için bu parametre gerekli değildir.
 
 Programın aynı Windows oturumunda ikinci kopyası açılmaz. Simgeyi yeniden açtığınızda çalışan pencere öne getirilir; ikinci alarm motoru başlatılmaz. Pencerenin X düğmesi programı saatin yanındaki simgeye küçültür. Tamamen çıkmak için o simgenin menüsündeki **Çıkış** kullanılır. Program kapalıyken veya bilgisayar kapalı/uykudayken alarm veremez; yeniden çalıştığında zamanı geçmiş kayıtları kontrol eder. Bilgisayarı uyandırmaz.
 
@@ -72,7 +76,7 @@ Ana listede **Ctrl+N** yeni hatırlatma, **Ctrl+F** arama açar. Not penceresi k
 
 Ana listede **Geri al / Ctrl+Z**, son duraklatma, çöp kutusuna taşıma veya geri yükleme işlemini geri alır. Bu işlemden sonra kayıt değiştiyse üzerine yazmaz. Tamamlama, düzenleme, kalıcı silme ve uygulama yeniden başlatma için genel işlem geri alma değildir.
 
-Graphite, Soft Slate, Midnight, Warm Paper ve Sistem görünümleri vardır. Windows yüksek karşıtlık açıkken sistem renkleri kullanılır. Sabitlenen kayıtlar listede önce gelir. Ayarları sıfırlamak hatırlatmaları, notları veya geçmişi silmez; Windows başlangıç tercihini değiştirmez.
+Graphite, Soft Slate, Midnight, Warm Paper ve Sistem görünümleri vardır. Ana ekranın menüsü, listesi, araması, durum etiketleri ve diğer pencerelerdeki alanlar aynı renk düzenini kullanır. İşlem çubuğu bir kayıt seçildiğinde veya geri alınabilecek bir işlem olduğunda görünür. Dar pencerede işlemler satıra sığacak biçimde bölünür; uzun içerik kaydırılabilir. Klavye odağı görünür bir çerçeveyle belirtilir. Windows yüksek karşıtlık açıkken sistem renkleri kullanılır. Sabitlenen kayıtlar listede önce gelir. Ayarları sıfırlamak hatırlatmaları, notları veya geçmişi silmez; Windows başlangıç tercihini değiştirmez.
 
 ## Veri ve yedek
 

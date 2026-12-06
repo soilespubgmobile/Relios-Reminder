@@ -1,4 +1,4 @@
-Relios Reminder 0.3.0 — Doğrulama durumunun okunması
+Relios Reminder 0.4.0 — Doğrulama durumunun okunması
 
 Bu dosya sabit bir “her şey geçti” etiketi değildir. Sonuç, çalıştırılan kaynak
 commit'i ve o çalışmanın kaydettiği raporlarla birlikte değerlendirilir:
@@ -6,7 +6,7 @@ https://github.com/soilespubgmobile/Relios-Reminder/actions/workflows/windows-ci
 
 Bu sürümün kaynak hazırlığı sırasında yerel kaynak/SQL kontrolü çalıştırıldı:
 17/17 geçti. Bu sonuç C# derlemesi veya Windows uygulama çalıştırması değildir.
-0.3.0 için C# ve WPF başarı sayıları bu dosyada önceden ilan edilmez; aşağıdaki
+0.4.0 için C# ve WPF başarı sayıları bu dosyada önceden ilan edilmez; aşağıdaki
 gerçek CI çıktıları oluşmadan bu katmanlar geçmiş sayılmaz.
 
 1) tools/verify_source.py
@@ -32,12 +32,14 @@ gerçek CI çıktıları oluşmadan bu katmanlar geçmiş sayılmaz.
    anlamına gelmez. Test sesi kapalıdır; gerçek kullanıcı verisi kullanılmaz.
 
 4) Paketleme
-   Konsol veya yerel mimari WPF kontrolü başarısızsa aday ZIP yayımlanmaz.
-   Başarılı paketin SHA-256 özeti ayrıca oluşturulur. Paket ve test raporlarının
+   Konsol veya yerel mimari WPF kontrolü başarısızsa aday EXE yayımlanmaz.
+   Uygulama yeni, boş bir klasörde yalnızca EXE ile başlatılır; native önbelleği de
+   başlangıçta boştur. Kanıt: artifacts/single-file-win-x64.txt.
+   Başarılı EXE’nin SHA-256 özeti ayrıca oluşturulur. Paket ve test raporlarının
    aynı kaynak commit'ine ait olduğu doğrulanmalıdır.
 
 Önceki sürümler:
-   0.2.0 veya daha önceki başarılı test sayıları 0.3.0 doğrulaması yerine geçmez.
+   0.3.0 veya daha önceki başarılı test sayıları 0.4.0 doğrulaması yerine geçmez.
    Önceki çalışmalar yalnızca kendi kaynak commit'leri için tarihsel kanıttır.
 
 Testlerin sınırı:

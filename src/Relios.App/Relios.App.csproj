@@ -10,7 +10,17 @@
     <AssemblyName>ReliosReminder</AssemblyName>
     <RootNamespace>Relios.App</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishTrimmed>false</PublishTrimmed>
+    <DebugType>embedded</DebugType>
+    <WarningsAsErrors>$(WarningsAsErrors);IL3000;IL3001;IL3002;IL3003;IL3005</WarningsAsErrors>
   </PropertyGroup>
-  <ItemGroup><None Update="alarm.wav" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup>
+    <None Remove="alarm.wav" />
+    <EmbeddedResource Include="alarm.wav" LogicalName="Relios.App.alarm.wav" />
+  </ItemGroup>
   <ItemGroup><ProjectReference Include="../Relios.Core/Relios.Core.csproj" /></ItemGroup>
 </Project>

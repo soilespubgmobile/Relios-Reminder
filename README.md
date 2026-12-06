@@ -2,7 +2,7 @@
 
 Çevrimdışı çalışan, Türkçe arayüzlü Windows hatırlatma uygulaması ve sade not defteri.
 
-**Sürüm: 0.3.0 aday.** Windows derleme ve test sonuçları [Actions](https://github.com/soilespubgmobile/Relios-Reminder/actions/workflows/windows-ci.yml) sayfasında, çalıştırılan kaynak değişikliğiyle birlikte görülebilir. Bu sürüm için gerçek C# ve WPF sonuçları ancak ilgili çalışmanın raporlarıyla doğrulanır; önceki sürümün başarılı sonucu yeni kaynak değişikliğine taşınmaz.
+**Sürüm: 0.4.0 aday.** Windows derleme ve test sonuçları [Actions](https://github.com/soilespubgmobile/Relios-Reminder/actions/workflows/windows-ci.yml) sayfasında, çalıştırılan kaynak değişikliğiyle birlikte görülebilir. Bu sürüm için gerçek C# ve WPF sonuçları ancak ilgili çalışmanın raporlarıyla doğrulanır; önceki sürümün başarılı sonucu yeni kaynak değişikliğine taşınmaz.
 
 ## Kapsam
 
@@ -16,13 +16,16 @@
 - JSON içe aktarmada yeni, aynı ve içeriği farklı kayıtların önizlemesi; açık tercih olmadan farklı içeriklerin aktarılmaması.
 - Hatırlatmayı düzenlenebilir yeni taslak olarak çoğaltma; ikinci açılışta çalışan pencereyi öne getirme.
 - Duraklatma/silme/geri yükleme için güvenli tek adım geri alma; sınırlı işlem geçmişi.
-- Beş görünüm seçeneği; klavye kullanımı, sistem yüksek karşıtlık desteği.
+- Tutarlı renkler, vektör simgeler, sade liste ve bağlamsal işlemler; beş görünüm seçeneği, klavye odağı ve sistem yüksek karşıtlık desteği.
+- Tek EXE dağıtımı; gömülü çalışma zamanı, SQLite ve alarm sesi, ayrı .NET kurulumu gerektirmez.
 
 Uygulama hesabı, internet bağlantısı veya sunucu gerektirmez. Reklam, telemetri, bulut eşitlemesi, disk temizleme ve sistem bakım araçları içermez. GitHub yalnızca kaynak kod, derleme ve test için kullanılır.
 
 ## Kullanım
 
-Windows x64 için aday paket, ilgili kaynak değişikliğinin başarılı Actions çalışmasındaki `Relios-win-x64-candidate` çıktısında bulunur. İndirilen dış ZIP içindeki `Relios-win-x64.zip` dosyasını da tamamen çıkarıp `ReliosReminder.exe` çalıştırılır. Taşınabilir kullanım için `Portable.cmd` açılır. Uygulamayı ZIP içinden çalıştırmayın.
+Windows x64 için uygulama **tek `ReliosReminder.exe` dosyasıdır**. İlgili kaynak değişikliğinin başarılı Actions çalışmasındaki `Relios-win-x64-candidate` çıktısı bu EXE ile isteğe bağlı doğrulama için SHA-256 metnini içerir. GitHub çıktıyı ZIP içinde sunar; EXE’yi normal bir klasöre çıkarıp çift tıklayın. EXE doğrudan indirildiyse ayrıca arşiv açmak gerekmez.
+
+Hatırlatmalar ve notlar normal kullanımda `%LOCALAPPDATA%\ReliosReminder` altında saklanır. Program kendi veri, yedek, günlük ve ses önbelleği dosyalarını oluşturur; yerel çalışma zamanı bileşenleri Windows geçici klasörüne otomatik açılır. Taşınabilir veri modu için EXE `--portable` parametresiyle açılır. Tek uygulama dosyası dağıtımı, verilerin EXE içine yazıldığı anlamına gelmez.
 
 Ayrı .NET kurulumu gerektirmeyen paket oluşturulur. Kaynak kodun derlenmesi için `global.json` içindeki SDK ve derleme sırasında paket kaynaklarına erişim gerekir. Programın normal çalışması çevrimdışıdır.
 
@@ -36,7 +39,7 @@ Ayrı .NET kurulumu gerektirmeyen paket oluşturulur. Kaynak kodun derlenmesi i�
 .\Build-Windows.ps1
 ```
 
-Betik kilitli bağımlılıklarla geri yükler, C# testlerini çalıştırır, uygulamayı bağımsız paketler, gerçek WPF sürecinde arayüz senaryolarını yürütür ve ZIP ile SHA-256 dosyasını üretir. Çıktı klasörü zaten varsa üzerine yazmaz.
+Betik kilitli bağımlılıklarla geri yükler, C# testlerini çalıştırır ve bağımsız tek EXE üretir. Yayımlama klasöründe yalnızca EXE bulunmasını zorunlu tutar. Aynı EXE’yi yeni, boş bir klasöre kopyalar; boş bir yerel bileşen önbelleğiyle gerçek WPF ve SQLite senaryolarını çalıştırır. EXE’nin değişmediğini, yanına bağımlılık dosyası gerekmediğini ve SHA-256 özetini denetler. Çıktı klasörü zaten varsa üzerine yazmaz.
 
 Bağımlılık değişikliğinde geliştirici `-UpdateLockFiles` ile kilitleri bilinçli olarak yeniler ve sonuçları inceler. Önceden geri yüklenmiş paketlerle `-OfflineBuild` kullanılabilir. ARM64 çapraz derlemesi mümkün olsa da x64 üzerinde ARM64 çalıştırma testi yapıldığı anlamına gelmez.
 

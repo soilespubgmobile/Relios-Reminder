@@ -79,17 +79,58 @@ public partial class App : Application
         {
             try { light = Convert.ToInt32(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",0)) != 0; } catch { light=false; }
         }
-        var keys=new[]{"Bg","Panel","Line","Fg","Muted","Accent","AccentText","Hover","Good","Warn","Bad"};
+        var keys = new[]
+        {
+            "Bg", "Panel", "Line", "Fg", "Muted", "Accent", "AccentText", "Hover", "Good", "Warn", "Bad",
+            "Sidebar", "Input", "Surface", "Selected", "SelectedText", "BorderStrong", "Pressed",
+            "AccentHover", "AccentPressed", "Disabled", "DisabledText", "ScrollThumb", "ScrollThumbHover", "DangerSurface"
+        };
         if(SystemParameters.HighContrast)
         {
-            var brushes=new[]{SystemColors.WindowBrush,SystemColors.WindowBrush,SystemColors.WindowTextBrush,SystemColors.WindowTextBrush,SystemColors.WindowTextBrush,SystemColors.HighlightBrush,SystemColors.HighlightTextBrush,SystemColors.ControlBrush,SystemColors.WindowTextBrush,SystemColors.WindowTextBrush,SystemColors.WindowTextBrush};
-            for(int i=0;i<keys.Length;i++)Current.Resources[keys[i]]=brushes[i];
+            // Keep list text (including status and secondary columns) on the system window surface.
+            // A distinct Highlight outline/marker identifies selection without hiding those columns.
+            foreach (var key in keys)
+                Current.Resources[key] = key switch
+                {
+                    "Bg" or "Panel" or "Sidebar" or "Input" or "Surface" or "Hover" or "Selected" or
+                    "Pressed" or "Disabled" or "DangerSurface" => SystemColors.WindowBrush,
+                    "Accent" or "AccentHover" or "AccentPressed" or "ScrollThumbHover" => SystemColors.HighlightBrush,
+                    "AccentText" => SystemColors.HighlightTextBrush,
+                    _ => SystemColors.WindowTextBrush
+                };
             return;
         }
-        var colors=light?new[]{"#EFF1F4","#F9FAFB","#D6DBE2","#303944","#586575","#4A6485","#FFFFFF","#E1E7EF","#456C56","#826530","#965050"}:new[]{"#181B21","#232831","#343B46","#DEE3EA","#9DA6B4","#8CA7C7","#18212D","#303845","#89A995","#C3AA7D","#C58B8B"};
-        if(name=="Midnight")colors=new[]{"#101216","#1B1E25","#303640","#D9DDE4","#9FA9B8","#91A7C4","#141C27","#2A3240","#89A995","#C3AA7D","#C58B8B"};
-        if(name=="Warm Paper")colors=new[]{"#EAE6DF","#F5F2EC","#D6CFC3","#393631","#625D55","#685A49","#FFFFFF","#E0D9CE","#456C56","#826530","#965050"};
-        for(int i=0;i<keys.Length;i++) Current.Resources[keys[i]]=new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[i])!);
+        var colors = light
+            ? new[] // Soft Slate
+            {
+                "#EFF2F6", "#FFFFFF", "#CCD6E2", "#243144", "#4E5F73", "#315F91", "#FFFFFF", "#E3EAF2", "#315E45", "#735522", "#8E3F47",
+                "#E5EAF1", "#FFFFFF", "#F7F9FB", "#DCE7F4", "#243144", "#6C7D93", "#D7E0EB",
+                "#284F7A", "#23456B", "#E4E9EF", "#536174", "#6C7D93", "#4E5F73", "#F4E6E8"
+            }
+            : new[] // Graphite
+            {
+                "#141A22", "#1B232D", "#354252", "#E8EEF5", "#B6C2D0", "#A7C8EF", "#112439", "#283542", "#ABD5BC", "#E0C591", "#E5AFB1",
+                "#10151C", "#151C25", "#202A35", "#243C53", "#E8EEF5", "#7A8EA8", "#303F50",
+                "#BCD7F5", "#90B8E6", "#202832", "#AAB5C4", "#7A8EA8", "#B6C2D0", "#38282F"
+            };
+        if (name == "Midnight") colors = new[]
+        {
+            "#10141B", "#171E29", "#2F3E53", "#E9EFF7", "#B9C6D8", "#B0C9ED", "#11243E", "#253345", "#ABD5C3", "#E3CAA0", "#E7B2BE",
+            "#0C1017", "#111923", "#1D2735", "#263D57", "#E9EFF7", "#7A8EAA", "#2E4056",
+            "#C5D9F5", "#9ABBEB", "#1D2835", "#ADBCD0", "#7A8EAA", "#B9C6D8", "#382735"
+        };
+        if (name == "Warm Paper") colors = new[]
+        {
+            "#EEEAE3", "#FCFAF6", "#D2C7B9", "#352F27", "#5F5548", "#68543B", "#FFFFFF", "#E3DCD1", "#365C40", "#6A4D20", "#8B4141",
+            "#E5DFD5", "#FFFFFF", "#F4F0E9", "#DDD5C8", "#352F27", "#806E57", "#D9D0C2",
+            "#58462F", "#4D3C27", "#E5DED4", "#5E5548", "#806E57", "#5F5548", "#F0E1DC"
+        };
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[i])!);
+            brush.Freeze();
+            Current.Resources[keys[i]] = brush;
+        }
     }
 
     public static void Log(Exception ex)

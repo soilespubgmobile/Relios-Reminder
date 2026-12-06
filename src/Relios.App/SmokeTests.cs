@@ -160,6 +160,7 @@ internal static class SmokeTests
             alarm.CloseForExit();alarm=null;
             Pump();
             FeatureSmokeTests.Run(Check,dataDirectory,Path.GetDirectoryName(reportPath)!);
+            AppearanceSmokeTests.Run(Check,dataDirectory,Path.GetDirectoryName(reportPath)!,message=>report.AppendLine(message));
             Check("WPF bindings report no errors", bindingErrors.Messages.Count == 0);
             Check("Database integrity after UI scenarios", store.CheckIntegrity() == "ok");
             report.AppendLine($"RESULT: {passed}/{passed} PASS");
@@ -211,9 +212,11 @@ internal static class SmokeTests
     {
         window.UpdateLayout();
         var surface=(FrameworkElement)window.Content;
-        var target = new RenderTargetBitmap(Math.Max(1, (int)surface.ActualWidth), Math.Max(1, (int)surface.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+        int width=Math.Max(1,(int)Math.Ceiling(surface.ActualWidth+surface.Margin.Left+surface.Margin.Right));
+        int height=Math.Max(1,(int)Math.Ceiling(surface.ActualHeight+surface.Margin.Top+surface.Margin.Bottom));
+        var target = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
         var background=new DrawingVisual();
-        using(var drawing=background.RenderOpen())drawing.DrawRectangle(window.Background,null,new Rect(0,0,surface.ActualWidth,surface.ActualHeight));
+        using(var drawing=background.RenderOpen())drawing.DrawRectangle(window.Background,null,new Rect(0,0,width,height));
         target.Render(background);target.Render(surface);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(target));

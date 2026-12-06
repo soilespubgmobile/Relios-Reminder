@@ -99,6 +99,7 @@ internal static class FeatureSmokeTests
                     apply.ActualHeight>=24 && bounds.Left>=0 && bounds.Top>=0 &&
                     bounds.Right<=surface.ActualWidth+1 && bounds.Bottom<=surface.ActualHeight+1);
                 import.Width=width;import.Height=height;import.UpdateLayout();
+                AppearanceSmokeTests.CheckWindowTheme(check,import,"Import preview Graphite");
                 Capture(import, Path.Combine(reportDirectory, "import-preview.png"));
                 Click(import, "İçe aktar");
             });
@@ -202,6 +203,7 @@ internal static class FeatureSmokeTests
                 active.Load().Count == 0 && active.FindNotes(NoteView.Active).Items.Single().Title == "Mevcut not" &&
                 Descendants<Button>(previewWindow).Single(x => Equals(x.Content, "Bu yedeği geri yükle")).IsEnabled);
             Capture(previewWindow, Path.Combine(reportDirectory, "restore-preview.png"));
+            AppearanceSmokeTests.CheckWindowTheme(check,previewWindow,"Restore preview Graphite");
             Click(previewWindow, "Vazgeç"); previewWindow = null;
             check("Cancelling restore preview preserves current data and leaves no pending recovery",
                 active.Load().Count == 0 && active.FindNotes(NoteView.Active).Items.Single().Title == "Mevcut not" &&

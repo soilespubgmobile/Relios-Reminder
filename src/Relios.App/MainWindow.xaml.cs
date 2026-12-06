@@ -112,11 +112,11 @@ public partial class MainWindow:Window
         var pending=snapshot.Pending.GroupBy(p=>p.ReminderId).ToDictionary(g=>g.Key,g=>g.Min(p=>p.AvailableAt));
         var snoozedIds=snapshot.Pending.Where(p=>p.Snoozed&&p.AvailableAt>now).Select(p=>p.ReminderId).ToHashSet();
         if(view=="History"){
-            TaskList.Visibility=Visibility.Collapsed;HistoryList.Visibility=Visibility.Visible;Actions.Visibility=Visibility.Collapsed;EmptyState.Visibility=Visibility.Collapsed;
+            TaskList.Visibility=Visibility.Collapsed;HistoryList.Visibility=Visibility.Visible;TaskColumns.Visibility=Visibility.Collapsed;Actions.Visibility=Visibility.Collapsed;EmptyState.Visibility=Visibility.Collapsed;
             var h=store.History().Where(x=>q.Length==0||tr.CompareInfo.IndexOf(x.Title,q,CompareOptions.IgnoreCase)>=0).Select(x=>new HistoryRow(x.Title,x.Action,x.At.ToLocalTime().ToString("dd.MM.yyyy HH:mm",tr))).ToList();
             HistoryList.ItemsSource=h;CountText.Text=$"{h.Count} kayıt";
         }else{
-            TaskList.Visibility=Visibility.Visible;HistoryList.Visibility=Visibility.Collapsed;Actions.Visibility=Visibility.Visible;
+            TaskList.Visibility=Visibility.Visible;HistoryList.Visibility=Visibility.Collapsed;TaskColumns.Visibility=Visibility.Visible;
             var all=snapshot.Reminders.Where(r=>view=="Trash"?r.Deleted:!r.Deleted).Select(r=>{
                 var next=Next(r,pending,zone);bool due=r.State==ReminderState.Active&&next.HasValue&&next.Value<=now;
                 bool snoozed=snoozedIds.Contains(r.Id);
@@ -139,8 +139,8 @@ public partial class MainWindow:Window
     }
     private void SelectNav()
     {
-        foreach(var b in new[]{NavAll,NavToday,NavUpcoming,NavOverdue,NavPaused,NavDone,NavHistory,NavTrash}){bool active=(string)b.Tag==view;if(active)b.SetResourceReference(Control.BackgroundProperty,"Hover");else b.Background=Brushes.Transparent;b.SetResourceReference(Control.ForegroundProperty,active?"Accent":"Fg");}
-        PageTitle.Text=view switch{"Today"=>"Bugün","Upcoming"=>"Yaklaşan hatırlatmalar","Overdue"=>"Gecikenler","Paused"=>"Duraklatılanlar","Done"=>"Tamamlananlar","History"=>"İşlem geçmişi","Trash"=>"Çöp kutusu",_=>"Hatırlatmalar"};
+        foreach(var b in new[]{NavAll,NavToday,NavUpcoming,NavOverdue,NavPaused,NavDone,NavHistory,NavTrash})NavigationState.SetIsActive(b,(string)b.Tag==view);
+        PageTitle.Text=view switch{"Today"=>"Bugün","Upcoming"=>"Yaklaşan","Overdue"=>"Gecikenler","Paused"=>"Duraklatılanlar","Done"=>"Tamamlananlar","History"=>"İşlem geçmişi","Trash"=>"Çöp kutusu",_=>"Hatırlatmalar"};
         Subtitle.Text=view=="History"?"Son 1.000 işlem gösterilir.":view=="Trash"?"Silinen hatırlatmaları geri yükleyebilirsin.":"Hatırlatmaların bu bilgisayarda, çevrimdışı.";
     }
     internal void RefreshTheme(){SelectNav();Reload();}
@@ -149,6 +149,7 @@ public partial class MainWindow:Window
     private void SelectionChanged(object sender,SelectionChangedEventArgs e)
     {
         if(!ready)return;UndoButton.IsEnabled=undoBefore!=null;var r=Selected;bool trash=view=="Trash";
+        Actions.Visibility=view!="History"&&(r!=null||undoBefore!=null)?Visibility.Visible:Visibility.Collapsed;
         EditButton.Visibility=DuplicateButton.Visibility=DoneButton.Visibility=PauseButton.Visibility=DeleteButton.Visibility=trash?Visibility.Collapsed:Visibility.Visible;RestoreButton.Visibility=PurgeButton.Visibility=trash?Visibility.Visible:Visibility.Collapsed;
         EditButton.IsEnabled=DuplicateButton.IsEnabled=DeleteButton.IsEnabled=RestoreButton.IsEnabled=PurgeButton.IsEnabled=r!=null;
         DoneButton.IsEnabled=r?.State==ReminderState.Active;PauseButton.IsEnabled=r!=null&&r.State!=ReminderState.Completed;PauseButton.Content=r?.State==ReminderState.Paused?"Etkinleştir":"Duraklat";

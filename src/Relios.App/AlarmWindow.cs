@@ -183,7 +183,7 @@ internal sealed class AlarmWindow : Window
             if (volume == 0) return;
             soundActive = true;
             player.Volume = volume;
-            player.Open(new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "alarm.wav"), UriKind.Absolute));
+            player.Open(new Uri(AlarmSound.EnsureAvailable(App.DataFolder), UriKind.Absolute));
             player.Play();
         }
         catch (Exception ex) { App.Log(ex); if (soundActive) FallbackSound(); }
