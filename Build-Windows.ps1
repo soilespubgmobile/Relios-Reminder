@@ -44,11 +44,13 @@ if (-not $OfflineBuild) {
     Invoke-DotNet restore $test @restoreOptions
 }
 
-Start-Transcript -Path (Join-Path $reports 'core-tests.txt') -Force | Out-Null
-try {
-    Invoke-DotNet run --project $test -c Release --no-restore
-} finally {
-    Stop-Transcript | Out-Null
+# Capture native stdout/stderr directly; Start-Transcript can omit native output.
+$coreReport = Join-Path $reports 'core-tests.txt'
+& dotnet run --project $test -c Release --no-restore 2>&1 | Tee-Object -FilePath $coreReport
+$testExitCode = $LASTEXITCODE
+if ($testExitCode -ne 0) { throw "Core tests failed (exit $testExitCode). See $coreReport" }
+if (-not (Select-String -Path $coreReport -Pattern '^\d+/\d+ passed; 0 failed\.$' -Quiet)) {
+    throw 'Core tests produced no successful summary in the saved report.'
 }
 # Keep each restore next to its build: the application restore also rewrites the
 # shared core project's assets with the selected Windows runtime identifier.
