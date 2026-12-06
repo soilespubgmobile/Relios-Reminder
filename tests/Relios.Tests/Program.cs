@@ -1,6 +1,9 @@
 using Relios.Core;
 using Microsoft.Data.Sqlite;
 
+// Fixture connections must release their file handles on disposal, including on Windows.
+SqliteConnection FixtureConnection(string path)=>new(new SqliteConnectionStringBuilder{DataSource=path,Pooling=false}.ToString());
+
 var utc=TimeZoneInfo.Utc;
 var t=new DateTime(2026,12,7,9,0,0);
 DateTimeOffset U(DateTime x)=>Schedule.ToUtc(x,utc);
@@ -40,7 +43,7 @@ Check("Duplicate import and invalid import rollback",()=>Db((s,_)=>{s.Save(R(t))
 Check("Full backup contains pending and settings",()=>Db((s,_)=>{s.Save(R(t));s.SetSetting("theme","Midnight");s.GenerateDue(U(t),utc);var copy=Path.Combine(temp,Guid.NewGuid()+".db");s.Backup(copy);using var backup=new Store(copy);Eq("ok",backup.CheckIntegrity());Eq(1,backup.Ready(U(t)).Count);Eq("Midnight",backup.Setting("theme",""));Throws<IOException>(()=>s.Backup(copy));}));
 Check("100 simultaneous alarms and no duplicates",()=>Db((s,_)=>{for(int i=0;i<100;i++)s.Save(R(t) with{Title="Task "+i});s.GenerateDue(U(t),utc);Eq(100,s.Ready(U(t)).Count);s.GenerateDue(U(t),utc);Eq(100,s.Ready(U(t)).Count);}));
 Check("10000 future tasks",()=>Db((s,_)=>{for(int i=0;i<10000;i++)s.Save(R(t.AddDays(2)) with{Title="Task "+i});Eq(10000,s.Load().Count);Eq(false,s.GenerateDue(U(t),utc));Eq("ok",s.CheckIntegrity());}));
-Check("Future database version refused",()=>{var f=Path.Combine(temp,Guid.NewGuid()+".db");using(var c=new SqliteConnection("Data Source="+f)){c.Open();using var cmd=c.CreateCommand();cmd.CommandText="PRAGMA user_version=99";cmd.ExecuteNonQuery();}Throws<InvalidOperationException>(()=>{using var s=new Store(f);});});
+Check("Future database version refused",()=>{var f=Path.Combine(temp,Guid.NewGuid()+".db");using(var c=FixtureConnection(f)){c.Open();using var cmd=c.CreateCommand();cmd.CommandText="PRAGMA user_version=99";cmd.ExecuteNonQuery();}Throws<InvalidOperationException>(()=>{using var s=new Store(f);});});
 
 Check("Excluded dates are canonical and validated",()=>{
     var value=Schedule.FormatExceptions(new[]{t.AddDays(2),t.AddDays(1),t.AddDays(1)});
@@ -105,7 +108,7 @@ Check("Settings validation is atomic and reset preserves data",()=>Db((s,_)=>{
     s.ResetPreferences();Eq("Graphite",s.Setting("theme",""));Eq(1,s.Load().Count);Eq(1,s.Snapshot().Pending.Count);
 }));
 Check("Invalid settings stored by an old version use safe defaults",()=>Db((s,f)=>{
-    using var connection=new SqliteConnection("Data Source="+f);connection.Open();using var cmd=connection.CreateCommand();
+    using var connection=FixtureConnection(f);connection.Open();using var cmd=connection.CreateCommand();
     cmd.CommandText="INSERT INTO settings(key,value) VALUES('volume','broken'),('quiet_start','99:00'),('theme','unknown');";cmd.ExecuteNonQuery();
     Eq("65",s.Setting("volume","65"));Eq("22:00",s.Setting("quiet_start","22:00"));Eq("Graphite",s.Setting("theme","Graphite"));
 }));
@@ -134,12 +137,12 @@ Check("Daily wall-clock recurrence stays at local time across DST",()=>{
     Eq(start.AddDays(1),next);Eq(TimeSpan.FromHours(23),Schedule.ToUtc(next,ny)-Schedule.ToUtc(start,ny));
 });
 Check("History retention is bounded",()=>Db((s,f)=>{
-    using(var connection=new SqliteConnection("Data Source="+f)){
+    using(var connection=FixtureConnection(f)){
         connection.Open();using var cmd=connection.CreateCommand();
         cmd.CommandText="WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<5100) INSERT INTO history(title,action,at) SELECT 'test','test','2026-12-07T09:00:00.0000000Z' FROM n;";cmd.ExecuteNonQuery();
     }
     s.Save(R(t),"Created");
-    using var c=new SqliteConnection("Data Source="+f);c.Open();using var countCmd=c.CreateCommand();countCmd.CommandText="SELECT COUNT(*) FROM history";
+    using var c=FixtureConnection(f);c.Open();using var countCmd=c.CreateCommand();countCmd.CommandText="SELECT COUNT(*) FROM history";
     Eq(5000,Convert.ToInt32(countCmd.ExecuteScalar()));Eq(1000,s.History().Count);
 }));
 
@@ -147,7 +150,7 @@ string LegacyDatabase(int version)
 {
     var folder=Path.Combine(temp,"legacy-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
     var path=Path.Combine(folder,"reminders.db");
-    using var connection=new SqliteConnection("Data Source="+path);connection.Open();using var command=connection.CreateCommand();
+    using var connection=FixtureConnection(path);connection.Open();using var command=connection.CreateCommand();
     command.CommandText="""
         CREATE TABLE reminders(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT NOT NULL,notes TEXT NOT NULL,category TEXT NOT NULL,priority TEXT NOT NULL,
             anchor TEXT NOT NULL,due TEXT NOT NULL,snooze TEXT,repeat INTEGER NOT NULL,interval INTEGER NOT NULL CHECK(interval BETWEEN 1 AND 365),sound INTEGER NOT NULL,state INTEGER NOT NULL,deleted INTEGER NOT NULL DEFAULT 0);
@@ -184,7 +187,7 @@ Check("V1 upgrade preserves data, snooze and original-schema backup",()=>{
     store.GenerateDue(U(t),utc);Eq(0,store.Ready(U(t)).Count);Eq(1,store.Ready(U(t.AddMinutes(15))).Count);
     Eq(t.AddDays(1),store.Get(1)!.Due);Eq("ok",store.CheckIntegrity());
     var backup=Directory.EnumerateFiles(Path.Combine(Path.GetDirectoryName(path)!,"Backups"),"Before-v2-*.db").Single();
-    using var c=new SqliteConnection("Data Source="+backup);c.Open();using var cmd=c.CreateCommand();cmd.CommandText="PRAGMA user_version";Eq(1,Convert.ToInt32(cmd.ExecuteScalar()));
+    using var c=FixtureConnection(backup);c.Open();using var cmd=c.CreateCommand();cmd.CommandText="PRAGMA user_version";Eq(1,Convert.ToInt32(cmd.ExecuteScalar()));
 });
 Check("V2 upgrade preserves pending identity and permits delivery audit",()=>{
     var path=LegacyDatabase(2);
@@ -192,11 +195,11 @@ Check("V2 upgrade preserves pending identity and permits delivery audit",()=>{
     var alarms=store.Ready(U(t.AddMinutes(15)));Eq(42L,alarms.Single().Id);Eq(true,alarms.Single().Snoozed);
     Eq(1,store.RecordShown(alarms,U(t.AddMinutes(15))));Eq("",store.Get(1)!.Exceptions);Eq("ok",store.CheckIntegrity());
     var backup=Directory.EnumerateFiles(Path.Combine(Path.GetDirectoryName(path)!,"Backups"),"Before-v3-*.db").Single();
-    using var c=new SqliteConnection("Data Source="+backup);c.Open();using var cmd=c.CreateCommand();cmd.CommandText="PRAGMA user_version";Eq(2,Convert.ToInt32(cmd.ExecuteScalar()));
+    using var c=FixtureConnection(backup);c.Open();using var cmd=c.CreateCommand();cmd.CommandText="PRAGMA user_version";Eq(2,Convert.ToInt32(cmd.ExecuteScalar()));
 });
 Check("Rejected future schema does not change the original database bytes",()=>{
     var path=Path.Combine(temp,Guid.NewGuid()+".db");
-    using(var c=new SqliteConnection("Data Source="+path)){c.Open();using var cmd=c.CreateCommand();cmd.CommandText="PRAGMA user_version=99;";cmd.ExecuteNonQuery();}
+    using(var c=FixtureConnection(path)){c.Open();using var cmd=c.CreateCommand();cmd.CommandText="PRAGMA user_version=99;";cmd.ExecuteNonQuery();}
     var before=System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path));
     Throws<InvalidOperationException>(()=>{using var store=new Store(path);});
     Eq(Convert.ToHexString(before),Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))));
