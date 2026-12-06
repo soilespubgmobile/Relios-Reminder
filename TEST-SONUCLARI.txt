@@ -1,0 +1,32 @@
+Relios Reminder 0.2.0 — Doğrulama durumu
+
+Bu dosya sabit bir 'her şey geçti' etiketi değildir. Gerçek sonuçlar GitHub Actions
+çalışmasının kaynak commit'iyle birlikte artifacts/ altındaki raporlarda üretilir:
+https://github.com/soilespubgmobile/Relios-Reminder/actions/workflows/windows-ci.yml
+
+1) tools/verify_source.py
+   Yerelde çalıştırıldı: 17/17 geçti.
+   XML, WAV, gerçek şema SQL'i, migration, işlem geri alma, alarm kalıcılığı,
+   bağımsız erteleme, notların yedeği, kapanma öncesi commit ve kaynak ağ API taraması.
+   C# veya Windows çalıştırması değildir.
+
+2) tests/Relios.Tests
+   Gerçek .NET konsol senaryoları. Her çalışmanın artifacts/core-tests.txt dosyası
+   gerçek sayıyı ve sonucu verir. Çalıştırılmadan geçmiş sayılmaz.
+
+3) ReliosReminder.exe --smoke-test
+   Windows'ta yeni geçici veritabanıyla gerçek WPF pencereleri ve düğmeler:
+   liste, Türkçe arama, durum geri alma, temalar/kontrast, tekrar açılır listesi,
+   not kayıt/çatışma/kapanış, alarm gösterme/erteleme/tamamlama ve binding kontrolleri.
+   Rapor: artifacts/wpf-smoke-win-x64.txt. Örnek ekran PNG'leri aynı klasördedir.
+
+4) Paketleme
+   Konsol ve yerel mimari WPF kontrolü başarısızsa aday ZIP yayımlanmaz.
+   Başarılı paketin SHA-256 özeti ayrıca üretilir.
+
+Testlerin sınırı:
+- Gerçek hoparlör sesi ve kullanıcı cihazındaki ses düzeyi ölçülmedi.
+- Fiziksel uyku/uyanma ve Windows'un gerçek kapanış olayı test edilmedi.
+- Her monitör/DPI/erişilebilirlik yazılımı ve uzun süreli çalışma doğrulanmadı.
+- Linux kaynak/SQL kontrolü, gerçek Windows testinin yerine sayılmaz.
+- Sıfır hata veya ömür boyu bakım gerektirmeme garantisi verilemez.
