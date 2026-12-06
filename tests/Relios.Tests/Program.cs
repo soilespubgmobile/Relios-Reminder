@@ -110,7 +110,7 @@ Check("Settings validation is atomic and reset preserves data",()=>Db((s,_)=>{
 Check("Invalid settings stored by an old version use safe defaults",()=>Db((s,f)=>{
     using var connection=FixtureConnection(f);connection.Open();using var cmd=connection.CreateCommand();
     cmd.CommandText="INSERT INTO settings(key,value) VALUES('volume','broken'),('quiet_start','99:00'),('theme','unknown');";cmd.ExecuteNonQuery();
-    Eq("65",s.Setting("volume","65"));Eq("22:00",s.Setting("quiet_start","22:00"));Eq("Graphite",s.Setting("theme","Graphite"));
+    Eq("40",s.Setting("volume","40"));Eq("22:00",s.Setting("quiet_start","22:00"));Eq("Graphite",s.Setting("theme","Graphite"));
 }));
 Check("Daily backup retention keeps its thirty managed backups",()=>Db((s,f)=>{
     var folder=Path.Combine(Path.GetDirectoryName(f)!,"Backups");Directory.CreateDirectory(folder);
@@ -210,6 +210,7 @@ WorkerTests.Run(Check,temp);
 BackupTests.Run(Check,temp);
 TransferTests.Run(Check,temp);
 RecoveryTests.Run(Check,temp);
+AlarmAudioTests.Run(Check,temp);
 
 try{Directory.Delete(temp,true);}catch{}
 Console.WriteLine($"{count-failed}/{count} passed; {failed} failed.");return failed==0?0:1;

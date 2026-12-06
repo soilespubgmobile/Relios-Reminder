@@ -1,4 +1,4 @@
-# Relios Reminder 0.4.0 — Kullanım
+# Relios Reminder 0.5.0 — Kullanım
 
 Relios, çevrimdışı bir Windows hatırlatma uygulaması ve not defteridir. Hesap veya internet istemez. Kullanıcı dosyalarını taramaz; disk temizliği, disk sağlığı veya işletim sistemi bakım işlevi yoktur. Kendi veritabanını, yedeklerini ve sınırlı hata günlüğünü yönetir.
 
@@ -46,6 +46,22 @@ Alarm merkezinde **Tamamla**, **Bu tekrarı atla** veya erteleme seçilir. Tamam
 Alarm penceresinin X düğmesi görevleri tamamlamaz; pencereyi bir dakika saklar. Yeni alarm gelirse tekrar görünür. **Sesi sustur**, mevcut alarmların tekrar sesini susturur; yeni gelen alarm ayrı değerlendirilir. Sessiz saatler yalnızca sesi etkiler, görünür uyarıyı kaldırmaz. Kritik alarmların sessiz saatleri aşması ayrı tercihtir. Sessiz saatlerin başlangıcı ve bitişi aynıysa tüm gün sessiz kabul edilir.
 
 Zamanlama değişikliği, onayınızla eski bekleyen ve ertelenen alarmları kaldırır. Yalnızca başlık veya not değişikliği bunu yapmaz. Düzenleme sırasında motor kaydı değiştirmişse eski ekranın yeni durumu ezmesine izin verilmez; kayıt yeniden açılır.
+
+## Alarm sesi ve ses seviyesi
+
+**Ayarlar → Alarm sesi** bölümünde 10 seçenek bulunur: Yumuşak Tını, Sıcak Tuşlar, Ahşap Tını, Sakin Melodi, Hafif Arp, Yuvarlak Ton, Nazik Vuruş, Gün Işığı, Sıcak Akor ve İki Nota. Sesler programın içine gömülüdür; ayrı dosya veya internet gerekmez.
+
+Varsayılan **Yumuşak Tını**, yavaşça yükselip sönen yaklaşık 2,8 saniyelik bir sestir. Ani siren veya keskin bip kullanılmaz. Seslerin kişide yarattığı etki değişebilir; belirli bir psikolojik etkiyi engelleme garantisi verilmez.
+
+Yeni veya sıfırlanmış ayarlarda ses seviyesi **%40**, otomatik ses tekrarı **kapalıdır**. Önceden özellikle kaydedilmiş geçerli bir ses seviyesi güncellemede korunur. Seviyeyi 0–100 arasında değiştirebilirsiniz; 0 sesi kapatır. Bu ayar yalnızca Relios sesini değiştirir, Windows'un genel ses seviyesini değiştirmez. Duyulan düzey ayrıca Windows ve ses aygıtı ayarlarına bağlıdır.
+
+**Sesi dinle**, o an seçili sesi ve ekranda yazılı seviyeyi bir kez dinletir. Bu açık kullanıcı isteği, otomatik bildirim sesi veya sessiz saatler kapalı/açık olsa da önizleme yapar. Kaydetmeden dinlemek ayarları, hatırlatmaları, notları veya geçmişi değiştirmez. **Durdur** ile kesilebilir; ses veya seviye değişince, ayarlar kaydedilince ya da pencere kapanınca önizleme durur. Geçersiz seviye veya 0 için ses başlatılmaz.
+
+**Kaydet**, ses seçimini diğer tercihlerle birlikte saklar. **Varsayılan ayarlar**, ses seçimini Yumuşak Tını ve seviyeyi %40'a döndürür; kişisel kayıtları silmez. Tam veri yedekleri ses tercihini de içerir.
+
+Normal alarmlarda sesli bildirimlerin kapalı olması, hatırlatmanın sessiz işaretlenmesi veya ses seviyesinin 0 olması dikkate alınır. Sessiz saatler başlangıcı dahil, bitişi hariç uygulanır. Başlangıç ve bitiş eşitse tüm gün sessizdir; kritik öncelik istisnası ayrıca açılır. Kritik istisna genel ses kapatma, sıfır ses veya mevcut alarmı susturma isteğini geçersiz kılmaz; yeni sesli alarmın mevcut susturmayı kaldırma davranışı korunur.
+
+Seçilen ses oynatılamazsa hatırlatma görünür kalır ve ses hatası gösterilir. Farklı seviyede bir Windows sistem sesi çalınmaz. Gömülü ses dosyasının kendi önbelleği eksik veya bozuksa özgün içerikten yeniden oluşturulur.
 
 ## Not defteri
 

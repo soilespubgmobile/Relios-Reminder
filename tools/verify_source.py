@@ -1,5 +1,6 @@
 """Run actual XML, WAV and SQLite checks without the .NET SDK. Not a C# runtime test."""
-import pathlib, re, sqlite3, tempfile, subprocess, sys, wave, traceback, xml.etree.ElementTree as ET
+import pathlib, re, sqlite3, tempfile, subprocess, sys, wave, traceback, json, hashlib, math, xml.etree.ElementTree as ET
+from array import array
 root=pathlib.Path(__file__).resolve().parents[1]
 app=root/'src/Relios.App'; core=root/'src/Relios.Core'; store=(core/'Store.cs').read_text(encoding='utf-8'); total=0
 report=[]
@@ -55,7 +56,26 @@ def xaml_handlers():
     assert (app/'SettingsWindow.cs').exists()
 
 def wav_check():
-    with wave.open(str(app/'alarm.wav')) as w:expect(w.getnchannels(),1);expect(w.getsampwidth(),2);expect(w.getnframes(),44100);assert len(w.readframes(44100))==88200
+    folder=app/'Sounds';manifest=json.loads((folder/'manifest.json').read_text(encoding='utf-8'))
+    tones=manifest['tones'];expect(len(tones),10);expect(manifest['default_id'],'gentle-tone');expect(manifest['default_app_volume_percent'],40)
+    expect(len({t['id'] for t in tones}),10);expect(len({t['sha256'] for t in tones}),10)
+    expect({p.name for p in folder.glob('*.wav')},{t['file'] for t in tones})
+    for tone in tones:
+        path=folder/tone['file'];expect(path.stem,tone['id']);expect(hashlib.sha256(path.read_bytes()).hexdigest(),tone['sha256'])
+        with wave.open(str(path)) as w:
+            expect(w.getnchannels(),1);expect(w.getsampwidth(),2);expect(w.getframerate(),44100);expect(w.getcomptype(),'NONE')
+            frames=w.getnframes();assert 1.5<=frames/44100<=3.5
+            pcm=array('h',w.readframes(frames));expect(len(pcm),frames)
+            if sys.byteorder!='little':pcm.byteswap()
+        samples=[x/32768 for x in pcm]
+        # Signal checks, not a claim about anyone's subjective reaction to a sound.
+        assert .08<max(map(abs,samples))<.75,tone['id']
+        assert .025<math.sqrt(sum(x*x for x in samples)/len(samples))<.20,tone['id']
+        assert abs(sum(samples)/len(samples))<.001,tone['id']
+        expect(pcm[0],0);expect(pcm[-1],0)
+        assert max(map(abs,samples[:220]))<.025,tone['id']
+        assert max(map(abs,samples[-441:]))<.005,tone['id']
+        assert max(abs(samples[i]-samples[i-1]) for i in range(1,len(samples)))<.20,tone['id']
 
 def migration_check():
     db=sqlite3.connect(':memory:');db.execute('PRAGMA foreign_keys=ON');db.executescript(schema[0]);add(db)
@@ -136,7 +156,7 @@ def notes_backup_check():
 checks=[
     ('XML project and WPF files',xml_check),
     ('WPF handlers and resource references',xaml_handlers),
-    ('Bundled WAV',wav_check),
+    ('Ten distinct embedded PCM tones with clean fades and unclipped waveforms',wav_check),
     ('SQLite migrations retain existing reminders',migration_check),
     ('SQLite v2 migration retains snoozed pending alarms',pending_migration_check),
     ('Unique pending occurrence',unique_check),

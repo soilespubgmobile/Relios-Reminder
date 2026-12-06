@@ -1,0 +1,88 @@
+{
+  "format": "PCM signed 16-bit little-endian mono",
+  "default_id": "gentle-tone",
+  "default_app_volume_percent": 40,
+  "original_synthesis": true,
+  "tones": [
+    {
+      "id": "gentle-tone",
+      "name": "Yumuşak Tını",
+      "file": "gentle-tone.wav",
+      "duration_seconds": 2.8,
+      "sample_rate": 44100,
+      "sha256": "a632eedb29c880ec3fd3f34bb5c98e36e54a2c2b45dbfd0af39a673bc591f5fc"
+    },
+    {
+      "id": "warm-keys",
+      "name": "Sıcak Tuşlar",
+      "file": "warm-keys.wav",
+      "duration_seconds": 2.65,
+      "sample_rate": 44100,
+      "sha256": "53b2e0314f5886585f8fe4941e5ab2908579d24fbd45731c168d361fe9a35121"
+    },
+    {
+      "id": "wooden-chime",
+      "name": "Ahşap Tını",
+      "file": "wooden-chime.wav",
+      "duration_seconds": 2.1,
+      "sample_rate": 44100,
+      "sha256": "d0d9687d18931ad8be0483ca4b09066861f9633cde57c27e479e3d8949dbd403"
+    },
+    {
+      "id": "calm-melody",
+      "name": "Sakin Melodi",
+      "file": "calm-melody.wav",
+      "duration_seconds": 2.9,
+      "sample_rate": 44100,
+      "sha256": "c6206c82b84f5fe995ec1c4292985bb6f6423042bd2e0047195df21a73628d25"
+    },
+    {
+      "id": "gentle-harp",
+      "name": "Hafif Arp",
+      "file": "gentle-harp.wav",
+      "duration_seconds": 2.65,
+      "sample_rate": 44100,
+      "sha256": "010684ec1c679e4238efdc20735e83b0468d9513b5d9077e628fceafed29e538"
+    },
+    {
+      "id": "round-tone",
+      "name": "Yuvarlak Ton",
+      "file": "round-tone.wav",
+      "duration_seconds": 2.35,
+      "sample_rate": 44100,
+      "sha256": "a973cbb1c7465eda0123339afd96166961ec3645a48e2cbbed17b66dec6fe5cf"
+    },
+    {
+      "id": "soft-knock",
+      "name": "Nazik Vuruş",
+      "file": "soft-knock.wav",
+      "duration_seconds": 1.95,
+      "sample_rate": 44100,
+      "sha256": "2e0b525fb80408fcaa2ea1e7c8552140ef785c9fc9e42d3aa73a7eb9a0fa59eb"
+    },
+    {
+      "id": "morning-light",
+      "name": "Gün Işığı",
+      "file": "morning-light.wav",
+      "duration_seconds": 2.75,
+      "sample_rate": 44100,
+      "sha256": "325ae61d9e1046d607dff5909ed906e077198af5890960905b2cda485d77cb97"
+    },
+    {
+      "id": "warm-chord",
+      "name": "Sıcak Akor",
+      "file": "warm-chord.wav",
+      "duration_seconds": 2.85,
+      "sample_rate": 44100,
+      "sha256": "c09d9d8bd002784cb5cdfcec55ae3f456673f5b10d09ee96ea71201a39f413db"
+    },
+    {
+      "id": "two-notes",
+      "name": "İki Nota",
+      "file": "two-notes.wav",
+      "duration_seconds": 2.45,
+      "sample_rate": 44100,
+      "sha256": "fd112fc3e1f3d43f625d27f5dc46cac74aba60ae52803f528fae5c1f87abc9c8"
+    }
+  ]
+}

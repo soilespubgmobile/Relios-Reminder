@@ -1,4 +1,4 @@
-Relios Reminder 0.4.0 — Doğrulama durumunun okunması
+Relios Reminder 0.5.0 — Doğrulama durumunun okunması
 
 Bu dosya sabit bir “her şey geçti” etiketi değildir. Sonuç, çalıştırılan kaynak
 commit'i ve o çalışmanın kaydettiği raporlarla birlikte değerlendirilir:
@@ -6,7 +6,7 @@ https://github.com/soilespubgmobile/Relios-Reminder/actions/workflows/windows-ci
 
 Bu sürümün kaynak hazırlığı sırasında yerel kaynak/SQL kontrolü çalıştırıldı:
 17/17 geçti. Bu sonuç C# derlemesi veya Windows uygulama çalıştırması değildir.
-0.4.0 için C# ve WPF başarı sayıları bu dosyada önceden ilan edilmez; aşağıdaki
+0.5.0 için C# ve WPF başarı sayıları bu dosyada önceden ilan edilmez; aşağıdaki
 gerçek CI çıktıları oluşmadan bu katmanlar geçmiş sayılmaz.
 
 1) tools/verify_source.py
@@ -23,13 +23,19 @@ gerçek CI çıktıları oluşmadan bu katmanlar geçmiş sayılmaz.
    farklı içerikler, toplu not aktarımı, geri yükleme, adımlı yedek sırasında
    eşzamanlı alarm yazısı, iptal ve saatten bağımsız yedek saklamayı kapsar.
 
+   0.5.0 ayrıca 10 ses kimliğini, %40 varsayılanını, ayar kaydı/sıfırlama/geri
+   yüklemeyi ve sessiz saatlerin sınırlarıyla susturma önceliğini sınar.
+
 3) ReliosReminder.exe --smoke-test
    Windows'ta yeni geçici veritabanıyla gerçek yayımlanmış WPF uygulaması çalışır.
    Rapor: artifacts/wpf-smoke-win-x64.txt
    Örnek ekran PNG'leri aynı rapor klasöründedir.
    Hangi pencere ve etkileşimin sınandığı rapordaki test adlarından okunur.
    Bir ekranın açılması, o ekranın bütün hata ve kapanış yollarının geçtiği
-   anlamına gelmez. Test sesi kapalıdır; gerçek kullanıcı verisi kullanılmaz.
+   anlamına gelmez. Ses istekleri denetim oynatıcısıyla doğrulanır; gerçek
+   hoparlörden ses çalınmaz ve gerçek kullanıcı verisi kullanılmaz.
+   Normal başlangıç, gerçek tepsi ve canlı motorun birleşik günlük kullanım
+   yolu smoke dalının dışında kalır; ayrı testlerin geçmesi tam akış kanıtı değildir.
 
 4) Paketleme
    Konsol veya yerel mimari WPF kontrolü başarısızsa aday EXE yayımlanmaz.
@@ -39,7 +45,7 @@ gerçek CI çıktıları oluşmadan bu katmanlar geçmiş sayılmaz.
    aynı kaynak commit'ine ait olduğu doğrulanmalıdır.
 
 Önceki sürümler:
-   0.3.0 veya daha önceki başarılı test sayıları 0.4.0 doğrulaması yerine geçmez.
+   0.4.0 veya daha önceki başarılı test sayıları 0.5.0 doğrulaması yerine geçmez.
    Önceki çalışmalar yalnızca kendi kaynak commit'leri için tarihsel kanıttır.
 
 Testlerin sınırı:

@@ -3,11 +3,9 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
-using System.Media;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Media;
 using Relios.Core;
 
 namespace Relios.App;
@@ -16,10 +14,11 @@ internal sealed class AlarmWindow : Window
 {
     private readonly Func<PendingAlarm, AlarmAction, DateTimeOffset?, bool> action;
     private readonly Func<string, string, string> setting;
+    private readonly Func<IAlarmSoundPlayback> soundPlaybackFactory;
     private readonly Action<IReadOnlyList<PendingAlarm>, DateTimeOffset>? shown;
     private readonly ListBox list;
-    private readonly TextBlock header, detail, error;
-    private readonly MediaPlayer player = new();
+    private readonly TextBlock header, detail, error, audioError;
+    private IAlarmSoundPlayback? playback;
     private readonly HashSet<(long Id, DateTimeOffset Available)> shownHere = new();
     private List<PendingAlarm> items = new();
     private long? hiddenAt, lastSoundAt;
@@ -27,11 +26,13 @@ internal sealed class AlarmWindow : Window
 
     internal AlarmWindow(Func<PendingAlarm, AlarmAction, DateTimeOffset?, bool> action,
         Func<string, string, string> setting,
-        Action<IReadOnlyList<PendingAlarm>, DateTimeOffset>? shown = null)
+        Action<IReadOnlyList<PendingAlarm>, DateTimeOffset>? shown = null,
+        Func<IAlarmSoundPlayback>? soundPlaybackFactory = null)
     {
         this.action = action;
         this.setting = setting;
         this.shown = shown;
+        this.soundPlaybackFactory = soundPlaybackFactory ?? (() => new AlarmSoundPlayback());
         Ui.Window(this, "Relios Reminder · Alarm merkezi", 550, 500);
         ShowActivated = false;
         ShowInTaskbar = true;
@@ -66,14 +67,19 @@ internal sealed class AlarmWindow : Window
         Grid.SetRow(buttons, 3);
         root.Children.Add(buttons);
         error = Ui.Text("", 12, "Bad");
-        Grid.SetRow(error, 4);
-        root.Children.Add(error);
+        audioError = Ui.Text("", 12, "Bad");
+        audioError.Name = "AlarmAudioError";
+        audioError.Visibility = Visibility.Collapsed;
+        var messages = new StackPanel();
+        messages.Children.Add(error);
+        messages.Children.Add(audioError);
+        Grid.SetRow(messages, 4);
+        root.Children.Add(messages);
         Content = root;
         list.SelectionChanged += (_, _) => detail.Text = Selected?.Notes ?? "";
         Closing += OnClosing;
-        Closed += (_, _) => player.Close();
+        Closed += (_, _) => DisposePlayback();
         StateChanged += (_, _) => MarkShown();
-        player.MediaFailed += (_, _) => { if (soundActive && !muted && IsVisible) FallbackSound(); };
     }
 
     internal bool IsMuted => muted;
@@ -128,12 +134,14 @@ internal sealed class AlarmWindow : Window
             if (IsVisible) Hide();
             StopSound();
             muted = false;
+            audioError.Visibility = Visibility.Collapsed;
             return;
         }
         Topmost = setting("topmost", "1") == "1";
         bool showAgain = !IsVisible && (hiddenAt == null || Stopwatch.GetElapsedTime(hiddenAt.Value) >= TimeSpan.FromMinutes(1));
         if (showAgain) Show();
         MarkShown();
+        if (soundActive && !SoundAllowed(alarms)) StopSound();
         if (!muted && (freshAudible || (showAgain && !fresh && alarms.Any(x => x.Sound) && SoundAllowed(alarms)))) Play();
         if (!muted && int.TryParse(setting("sound_repeat", "0"), out int minutes) && minutes > 0 && IsVisible &&
             lastSoundAt.HasValue && Stopwatch.GetElapsedTime(lastSoundAt.Value) >= TimeSpan.FromMinutes(minutes) &&
@@ -158,20 +166,9 @@ internal sealed class AlarmWindow : Window
         }
     }
 
-    private bool SoundAllowed(List<PendingAlarm> alarms)
-    {
-        if (setting("sound_enabled", "1") != "1") return false;
-        if (setting("quiet_enabled", "0") != "1") return true;
-        try
-        {
-            var start = Ui.ParseTime(setting("quiet_start", "22:00"));
-            var end = Ui.ParseTime(setting("quiet_end", "08:00"));
-            var time = DateTime.Now.TimeOfDay;
-            bool quiet = start == end || (start < end ? time >= start && time < end : time >= start || time < end);
-            return !quiet || (setting("critical_override", "0") == "1" && alarms.Any(x => x.Priority == "Kritik" && x.Sound));
-        }
-        catch (Exception ex) { App.Log(ex); return true; }
-    }
+    private bool SoundAllowed(List<PendingAlarm> alarms) => alarms.Any(x => x.Sound) &&
+        AlarmAudioPolicy.SoundAllowed(setting, TimeOnly.FromDateTime(DateTime.Now),
+            alarms.Any(x => x.Priority == "Kritik" && x.Sound));
 
     private void Play()
     {
@@ -179,18 +176,59 @@ internal sealed class AlarmWindow : Window
         try
         {
             StopSound();
-            double volume = int.TryParse(setting("volume", "65"), out var value) ? Math.Clamp(value, 0, 100) / 100d : 0.65;
+            double volume = AlarmAudioPolicy.PlaybackVolume(setting);
             if (volume == 0) return;
+            audioError.Visibility = Visibility.Collapsed;
+            string path = AlarmSound.EnsureAvailable(App.DataFolder, setting("alarm_sound", AlarmTones.DefaultId));
+            EnsurePlayback();
             soundActive = true;
-            player.Volume = volume;
-            player.Open(new Uri(AlarmSound.EnsureAvailable(App.DataFolder), UriKind.Absolute));
-            player.Play();
+            playback!.Play(path, volume);
         }
-        catch (Exception ex) { App.Log(ex); if (soundActive) FallbackSound(); }
+        catch (Exception ex) { ReportSoundFailure(ex); }
     }
 
-    private static void FallbackSound() { try { SystemSounds.Exclamation.Play(); } catch { } }
-    private void StopSound() { soundActive = false; try { player.Stop(); player.Close(); } catch { } }
+    private void EnsurePlayback()
+    {
+        if (playback != null) return;
+        playback = soundPlaybackFactory() ?? throw new InvalidOperationException("Ses çalar oluşturulamadı.");
+        playback.Failed += PlaybackFailed;
+        playback.Ended += PlaybackEnded;
+    }
+
+    private void PlaybackFailed(Exception ex)
+    {
+        if (soundActive && !muted && !ending) ReportSoundFailure(ex);
+    }
+
+    private void PlaybackEnded() => StopSound();
+
+    private void ReportSoundFailure(Exception ex)
+    {
+        StopSound();
+        App.Log(ex);
+        if (ending || muted || !IsVisible) return;
+        audioError.Text = "Ses çalınamadı. Hatırlatma açık; ses çıkışını kontrol et.";
+        audioError.Visibility = Visibility.Visible;
+    }
+
+    private void StopSound()
+    {
+        soundActive = false;
+        try { playback?.Stop(); }
+        catch (Exception ex) { App.Log(ex); }
+    }
+
+    private void DisposePlayback()
+    {
+        StopSound();
+        var previous = playback;
+        playback = null;
+        if (previous == null) return;
+        previous.Failed -= PlaybackFailed;
+        previous.Ended -= PlaybackEnded;
+        try { previous.Dispose(); }
+        catch (Exception ex) { App.Log(ex); }
+    }
 
     private void Act(AlarmAction operation, DateTimeOffset? until, PendingAlarm? target = null)
     {

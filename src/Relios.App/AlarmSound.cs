@@ -1,23 +1,29 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
+using Relios.Core;
 
 namespace Relios.App;
 
 internal static class AlarmSound
 {
-    private const string ResourceName = "Relios.App.alarm.wav";
     private static readonly object Gate = new();
-    private static readonly Lazy<SoundData> Sound = new(ReadResource);
+    // Only the built-in catalog can create a resource entry. The ten payloads
+    // are loaded independently on first use; arbitrary IDs never grow a cache.
+    private static readonly IReadOnlyDictionary<string, Lazy<SoundData>> Sounds =
+        AlarmTones.All.ToDictionary(tone => tone.Id,
+            tone => new Lazy<SoundData>(() => ReadResource(tone.Id)), StringComparer.Ordinal);
 
     // MediaPlayer needs a local URI. Keep the WAV inside the executable and
     // materialize it only when requested, in the application's own data folder.
     // No assembly location or loose file beside the executable is required.
-    internal static string EnsureAvailable(string dataFolder)
+    internal static string EnsureAvailable(string dataFolder, string? toneId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataFolder);
         string cache = Path.Combine(Path.GetFullPath(dataFolder), "Cache");
-        SoundData sound = Sound.Value;
+        SoundData sound = Sounds[AlarmTones.ResolveId(toneId)].Value;
         string destination = Path.Combine(cache, sound.FileName);
         lock (Gate)
         {
@@ -58,15 +64,16 @@ internal static class AlarmSound
         catch (IOException) { return false; }
     }
 
-    private static SoundData ReadResource()
+    private static SoundData ReadResource(string toneId)
     {
-        using Stream input = typeof(AlarmSound).Assembly.GetManifestResourceStream(ResourceName)
+        string resourceName = $"Relios.App.Sounds.{toneId}.wav";
+        using Stream input = typeof(AlarmSound).Assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException("Programın gömülü alarm sesi bulunamadı.");
         using var output = new MemoryStream();
         input.CopyTo(output);
         byte[] bytes = output.ToArray();
         byte[] hash = SHA256.HashData(bytes);
-        return new SoundData(bytes, hash, $"alarm-{Convert.ToHexString(hash).ToLowerInvariant()}.wav");
+        return new SoundData(bytes, hash, $"alarm-{toneId}-{Convert.ToHexString(hash).ToLowerInvariant()}.wav");
     }
 
     private sealed record SoundData(byte[] Bytes, byte[] Hash, string FileName);

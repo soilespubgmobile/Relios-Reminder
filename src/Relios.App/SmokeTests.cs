@@ -161,11 +161,14 @@ internal static class SmokeTests
             Pump();
             FeatureSmokeTests.Run(Check,dataDirectory,Path.GetDirectoryName(reportPath)!);
             AppearanceSmokeTests.Run(Check,dataDirectory,Path.GetDirectoryName(reportPath)!,message=>report.AppendLine(message));
+            SoundSmokeTests.Run(Check,dataDirectory,Path.GetDirectoryName(reportPath)!);
             Check("WPF bindings report no errors", bindingErrors.Messages.Count == 0);
             Check("Database integrity after UI scenarios", store.CheckIntegrity() == "ok");
             report.AppendLine($"RESULT: {passed}/{passed} PASS");
             report.AppendLine("Windows WPF process, real controls and temporary SQLite database were exercised.");
+            report.AppendLine("Sound selection and playback lifecycle use a silent recording player; physical output and perceived loudness were not measured.");
             report.AppendLine("Actual speaker output, hardware sleep/wake, DPI devices and long-duration operation were not tested here.");
+            report.AppendLine("Normal Windows login/startup and tray interaction were not exercised by these isolated UI tests.");
             File.WriteAllText(reportPath, report.ToString(), new UTF8Encoding(false));
             return 0;
         }

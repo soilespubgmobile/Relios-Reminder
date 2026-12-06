@@ -19,8 +19,8 @@
     <WarningsAsErrors>$(WarningsAsErrors);IL3000;IL3001;IL3002;IL3003;IL3005</WarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <None Remove="alarm.wav" />
-    <EmbeddedResource Include="alarm.wav" LogicalName="Relios.App.alarm.wav" />
+    <None Remove="Sounds/*.wav" />
+    <EmbeddedResource Include="Sounds/*.wav" LogicalName="Relios.App.Sounds.%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup><ProjectReference Include="../Relios.Core/Relios.Core.csproj" /></ItemGroup>
 </Project>

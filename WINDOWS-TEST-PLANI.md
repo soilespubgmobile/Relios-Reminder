@@ -1,4 +1,4 @@
-# Relios Reminder 0.4.0 — Windows doğrulama kapsamı
+# Relios Reminder 0.5.0 — Windows doğrulama kapsamı
 
 ## Otomatik ve zorunlu kapılar
 
@@ -29,12 +29,12 @@ Bu liste kaynakta eklenen denetimlerin amacını açıklar. Başarılı sayılma
 
 Denetim programı kontrollü hatalar ve geçici veritabanları kullanır. Bunlar fiziksel güç kesintisi, bütün depolama aygıtları veya işletim sisteminin bütün kapanış yollarıyla eşdeğer değildir.
 
-## 0.4.0 görünüm ve tek EXE kontrolleri
+## Korunan görünüm ve tek EXE kontrolleri
 
 - Beş temada gerçek metin ve giriş alanı karşıtlığı; ana pencere, not defteri, düzenleyici, ayarlar, içe aktarma ve geri yükleme önizlemesi.
 - Ana düğme, etkin menü ve arama alanında boyutu değiştirmeyen görünür klavye odağı.
 - Masaüstü fare girdisi kullanılabiliyorsa gerçek üzerine gelme durumları; kullanılamıyorsa raporda açıkça `NOT RUN` yazılır.
-- İşaret kutusunun seçili/seçili olmayan çizgileri, kaydırma başparmağı ve içerik sonuna erişim.
+- İşaret kutusunun seçili/seçili olmayan çizgileri, kaydırma tutamacı ve içerik sonuna erişim.
 - Asgari pencere boyutunda ana işlemler, arama, oluşturma ve kaydırarak düzenleme/ayar düğmelerine erişim.
 - Sekiz örnek hatırlatma ile varsayılan boyutta koyu/açık ana ekran; küçük pencere, boş durum, not defteri, düzenleyici ve ayar ekran görüntüleri.
 - EXE içindeki simgenin yüklenmesi ve gömülü WAV’ın doğru yazılması, tekrar kullanılması, aynı uzunlukta bozulunca düzeltilmesi ve silinince yeniden oluşması. Hoparlörden ses çalınmaz.
@@ -42,13 +42,27 @@ Denetim programı kontrollü hatalar ve geçici veritabanları kullanır. Bunlar
 
 Yüksek karşıtlık için sistem renklerine geçiş kodu korunur; CI işletim sisteminin yüksek karşıtlık ayarı değiştirilmez. Bu yolun gerçek aygıtla sınandığı iddia edilmez.
 
+## 0.5.0 ses kontrolleri
+
+Kaynak doğrulaması 10 farklı PCM dosyasının biçimini, sürelerini, özetlerini, taşma payını, sıfır başlangıç/bitiş örneklerini ve yumuşak giriş/çıkışını inceler. Bunlar kişinin sesi nasıl algıladığının ölçümü değildir. Ses üretme betiği yalnızca Python standart kütüphanesi kullanır; uygulamanın çalışırken sentezleyiciye ihtiyacı yoktur.
+
+Çekirdek denetimleri ses kimliğini, %40 varsayılanını, bütün seçeneklerin yeniden açılışta korunmasını, geçersiz ayarların atomik reddini, ayar sıfırlama ve tam yedek/geri yüklemede ses tercihini sınar. Sessiz saatlerin gündüz/gece yarısı/tam gün sınırları, kritik istisna ve susturma/sıfır ses önceliği açık zaman girdisiyle denetlenir.
+
+WPF denetimleri gerçek ses seçme ve Kaydet→yeniden açma yolunu kullanır. Önizleme ve alarmın seçili dosyayı doğru ses katsayısıyla oynatıcıya iletmesi, önizlemenin veri kaydetmemesi, durdurma/değişiklik/kapanışta temizlenmesi, sıfır seviye ve hata bildirimi, hoparlöre bağlı olmayan denetim oynatıcısıyla sınanır. İşletim sisteminin başlangıç kaydı değiştirilmez. Geçmiş test sayılarını yeni kaynak için başarı saymak yerine son çalışmanın sonuçları okunur.
+
+## Henüz bütünüyle kapsanmayan normal kullanım yolları
+
+EXE testi `--smoke-test` dalıyla çalışır. Arayüz örnekleri normal kullanıcı veri klasörünü ve gerçek tepsiyi açmamak için servisleri kapalı kurulur. Bu nedenle normal açılış→tepsi→canlı alarm motoru→pencere→gerçek süreç kapanışı/yeniden açılışı zincirinin tamamı, Windows oturumuyla otomatik başlangıç ve `--portable` modu uçtan uca doğrulanmış sayılmaz. Alarm çalışanı, veri deposu, ikinci süreçten etkinleştirme ve geri yükleme kendi ayrı senaryolarında denetlenir.
+
+Windows'un yerel dosya aç/kaydet pencereleri ve bütün Evet/Hayır onayları, bütün kısayollar/Tab sırası, gerçek fare tekerleği ve kaydırma çubuğunu sürükleme, farklı Windows sürümleri, Windows görünüm/yüksek karşıtlık geçişleri ve uzun süreli bellek/işlemci gözlemi mevcut kısa CI çalışmasının tamamladığı alanlar değildir. Kaynak ağ API taraması da işletim sistemi ağ trafiği ölçümü değildir.
+
 ## Gerçek cihaz doğrulaması gerektiren sınırlar
 
 Bunlar CI başarısından çıkarılamaz; kullanıcıdan bu çalışmada yapması istenen işler değildir:
 
 | Konu | İlerideki cihaz kontrolü |
 |---|---|
-| Ses | Sessiz saatler, sıfır ses, cihaz değişimi, MediaPlayer hata durumunda sistem sesi |
+| Ses | Gerçek hoparlör/kulaklık çıkışı, aygıt değişimi, işletim sistemi ses düzeyi ve gerçek MediaPlayer aygıt hataları. Sessiz saatler/sıfır ses için karar mantığı ayrıca otomatik sınanır. |
 | Uyku | Gerçek uyku/hibernasyon sonrası bir gecikmiş uyarı, sıradaki tekrarın doğru ilerlemesi |
 | Saat | Gerçek Windows saat/saat dilimi olaylarının uygulamaya iletilmesi; takvim hesapları ve kontrollü saat sıçramaları ayrıca otomatik sınanır. |
 | Ekran | %100–200 ölçek, çoklu monitör, düşük çözünürlük, klavye ve ekran okuyucu |

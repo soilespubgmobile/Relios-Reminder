@@ -7,7 +7,8 @@ public static class Preferences
 {
     public static IReadOnlyDictionary<string,string> Defaults { get; } = new ReadOnlyDictionary<string,string>(new Dictionary<string,string>(StringComparer.Ordinal)
     {
-        ["theme"]="Graphite", ["sound_enabled"]="1", ["volume"]="65", ["sound_repeat"]="0",
+        ["theme"]="Graphite", ["sound_enabled"]="1", ["volume"]=AlarmAudioPolicy.DefaultVolume.ToString(CultureInfo.InvariantCulture), ["sound_repeat"]="0",
+        ["alarm_sound"]=AlarmTones.DefaultId,
         ["topmost"]="1", ["quiet_enabled"]="0", ["quiet_start"]="22:00", ["quiet_end"]="08:00",
         ["critical_override"]="0", ["auto_backup"]="1"
     });
@@ -18,6 +19,7 @@ public static class Preferences
         return key switch
         {
             "theme" => value is "Graphite" or "Soft Slate" or "Midnight" or "Warm Paper" or "Sistem",
+            "alarm_sound" => AlarmTones.IsKnown(value),
             "volume" => Number(value,0,100),
             "sound_repeat" => Number(value,0,240),
             "quiet_start" or "quiet_end" => TimeOnly.TryParseExact(value,"HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out _),

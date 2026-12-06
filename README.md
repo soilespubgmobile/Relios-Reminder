@@ -2,7 +2,7 @@
 
 Çevrimdışı çalışan, Türkçe arayüzlü Windows hatırlatma uygulaması ve sade not defteri.
 
-**Sürüm: 0.4.0 aday.** Windows derleme ve test sonuçları [Actions](https://github.com/soilespubgmobile/Relios-Reminder/actions/workflows/windows-ci.yml) sayfasında, çalıştırılan kaynak değişikliğiyle birlikte görülebilir. Bu sürüm için gerçek C# ve WPF sonuçları ancak ilgili çalışmanın raporlarıyla doğrulanır; önceki sürümün başarılı sonucu yeni kaynak değişikliğine taşınmaz.
+**Sürüm: 0.5.0 aday.** Windows derleme ve test sonuçları [Actions](https://github.com/soilespubgmobile/Relios-Reminder/actions/workflows/windows-ci.yml) sayfasında, çalıştırılan kaynak değişikliğiyle birlikte görülebilir. Bu sürüm için gerçek C# ve WPF sonuçları ancak ilgili çalışmanın raporlarıyla doğrulanır; önceki sürümün başarılı sonucu yeni kaynak değişikliğine taşınmaz.
 
 ## Kapsam
 
@@ -10,6 +10,7 @@
 - Bağımsız erteleme, açılışta gecikmiş alarmları yakalama, kalıcı alarm kuyruğu.
 - Atlanacak tarihler, tekrar bitiş tarihi ve sonraki 10 zamanın önizlemesi.
 - Alarm merkezi, sessiz saatler, isteğe bağlı ses tekrarı ve kritik öncelik.
+- EXE içinde 10 özgün alarm sesi; seçilebilir yumuşak tınılar, kaydetmeden dinleme ve varsayılan %40 uygulama ses seviyesi.
 - Otomatik kaydedilen düz metin notlar; Türkçe arama, sabitleme, arşiv, çöp kutusu, tek not veya toplu TXT/ZIP aktarımı ve nottan hatırlatma.
 - Alarm taramasından ayrı, iptal edilebilir tam yedekleme; son başarılı yedek zamanı ve sıra numarasına göre son 30 günlük kopya.
 - İçerik önizlemeli tam yedek geri yükleme; işlem öncesi güncel verinin korunması, eski yedeklerin ayrı kopyada dönüştürülmesi ve geri yüklenen etkin hatırlatmaların duraklatılması.

@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using Microsoft.Win32;
 using Relios.Core;
@@ -14,25 +16,53 @@ namespace Relios.App;
 internal sealed class SettingsWindow : Window
 {
     private readonly Store store;
-    private readonly ComboBox theme;
+    private readonly ComboBox theme, alarmTone;
     private readonly CheckBox sound, topmost, quiet, critical, startup, autoBackup;
     private readonly TextBox volume, repeat, start, end;
     private readonly TextBlock result;
     private readonly TextBlock backupStatus;
+    private readonly TextBlock toneDescription, previewStatus;
+    private readonly Button previewButton;
+    private readonly Func<IAlarmSoundPlayback> soundPlaybackFactory;
+    private IAlarmSoundPlayback? previewPlayback;
+    private bool previewPlaying, previewClosed;
     private bool operationRunning, closeAfterOperation;
     private CancellationTokenSource? operationStop;
     internal PreparedRestore? RestoreRequest { get; private set; }
     private const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue="ReliosReminder";
-    internal SettingsWindow(Store store)
+    internal SettingsWindow(Store store, Func<IAlarmSoundPlayback>? soundPlaybackFactory = null)
     {
         this.store=store;
+        this.soundPlaybackFactory=soundPlaybackFactory ?? (() => new AlarmSoundPlayback());
         Ui.Window(this,"Relios Reminder · Ayarlar",540,690);
         var p=Ui.Body("Ayarlar","Hatırlatmalar, notlar ve ayarlar bu bilgisayarda saklanır.");
         theme=Ui.Choice(new[]{"Graphite","Soft Slate","Midnight","Warm Paper","Sistem"},store.Setting("theme","Graphite"));
         Ui.Field(p,"Görünüm",theme);
         sound=Ui.Check("Sesli bildirimler",store.Setting("sound_enabled","1")=="1");p.Children.Add(sound);
-        volume=Ui.Input(store.Setting("volume","65"),3);Ui.Field(p,"Alarm ses seviyesi (0–100)",volume);
+        alarmTone=new ComboBox
+        {
+            Name="AlarmSoundChoice", Margin=new Thickness(0,0,0,8),
+            ItemsSource=AlarmTones.All, DisplayMemberPath=nameof(AlarmTone.Name), SelectedValuePath=nameof(AlarmTone.Id)
+        };
+        alarmTone.SelectedValue=AlarmTones.ResolveId(store.Setting("alarm_sound",AlarmTones.DefaultId));
+        Ui.Field(p,"Alarm sesi",alarmTone);
+        toneDescription=Ui.Text(SelectedTone.Description,12,"Muted");
+        toneDescription.Name="AlarmSoundDescription";
+        p.Children.Add(toneDescription);
+        volume=Ui.Input(store.Setting("volume",Preferences.Defaults["volume"]),3);
+        volume.Name="AlarmVolume";
+        Ui.Field(p,"Alarm ses seviyesi (0–100)",volume);
+        previewButton=Ui.Button("Sesi dinle",TogglePreview);
+        previewButton.Name="SoundPreviewButton";
+        AutomationProperties.SetName(previewButton,"Seçilen alarm sesini dinle");
+        var previewActions=new WrapPanel();
+        previewActions.Children.Add(previewButton);
+        p.Children.Add(previewActions);
+        previewStatus=Ui.Text("",12,"Muted");
+        previewStatus.Name="SoundPreviewStatus";
+        previewStatus.Visibility=Visibility.Collapsed;
+        p.Children.Add(previewStatus);
         repeat=Ui.Input(store.Setting("sound_repeat","0"),3);Ui.Field(p,"Sesi yeniden çal (dakika; 0 = kapalı)",repeat);
         topmost=Ui.Check("Alarm penceresini üstte tut",store.Setting("topmost","1")=="1");p.Children.Add(topmost);
         quiet=Ui.Check("Sessiz saatleri kullan",store.Setting("quiet_enabled","0")=="1");p.Children.Add(quiet);
@@ -49,12 +79,99 @@ internal sealed class SettingsWindow : Window
         var data=new WrapPanel();data.Children.Add(Ui.Button("Tam veri yedeği",Backup));data.Children.Add(Ui.Button("Yedekten geri yükle",RestoreBackup));data.Children.Add(Ui.Button("JSON dışa aktar",Export));data.Children.Add(Ui.Button("JSON içe aktar",Import));data.Children.Add(Ui.Button("Kayıtları doğrula",Integrity));data.Children.Add(Ui.Button("Tanılama raporu",Diagnostics));p.Children.Add(data);
         p.Children.Add(Ui.Text("JSON aktarımı hatırlatma tanımlarını taşır; notlar, bekleyen alarmlar, ayarlar ve geçmiş tam veri yedeğinde bulunur. İçe aktarılan görevler yanlış alarm vermemesi için duraklatılır.",12,"Muted"));
         Content=Ui.Scroll(p);
+        alarmTone.SelectionChanged+=(_,_)=>{toneDescription.Text=SelectedTone.Description;SoundSettingsChanged();};
+        volume.TextChanged+=(_,_)=>SoundSettingsChanged();
+        sound.Checked+=(_,_)=>SoundSettingsChanged();
+        sound.Unchecked+=(_,_)=>SoundSettingsChanged();
         Closing+=(_,e)=>
         {
+            StopPreview();
             if(!operationRunning)return;
             e.Cancel=true;closeAfterOperation=true;operationStop?.Cancel();
             result.Text="İşlemin güvenli biçimde durması bekleniyor…";
         };
+        Closed+=(_,_)=>DisposePreview();
+    }
+    private AlarmTone SelectedTone=>alarmTone.SelectedItem as AlarmTone ?? AlarmTones.All.First(x=>x.Id==AlarmTones.DefaultId);
+    private void SoundSettingsChanged()
+    {
+        bool wasPlaying=previewPlaying;
+        StopPreview();
+        PreviewMessage(wasPlaying?"Önizleme durduruldu.":"");
+    }
+    private void TogglePreview()
+    {
+        if(previewClosed)return;
+        if(previewPlaying){StopPreview();PreviewMessage("Önizleme durduruldu.");return;}
+        if(!int.TryParse(volume.Text,out int level)||level<0||level>100)
+        {
+            PreviewMessage("Ses seviyesi 0–100 olmalı.",true);
+            return;
+        }
+        if(level==0)
+        {
+            StopPreview();
+            PreviewMessage("Ses seviyesi 0; önizleme sessiz.");
+            return;
+        }
+        try
+        {
+            // Preview is an explicit audition of the current unsaved choices.
+            // It does not change preferences, alarms, history or OS volume.
+            var tone=SelectedTone;
+            string path=AlarmSound.EnsureAvailable(App.DataFolder,tone.Id);
+            if(previewPlayback==null)
+            {
+                previewPlayback=soundPlaybackFactory() ?? throw new InvalidOperationException("Ses çalar oluşturulamadı.");
+                previewPlayback.Failed+=PreviewFailed;
+                previewPlayback.Ended+=PreviewEnded;
+            }
+            previewPlaying=true;
+            UpdatePreviewButton();
+            PreviewMessage(tone.Name+" · "+level+" / 100");
+            previewPlayback.Play(path,level/100d);
+        }
+        catch(Exception ex)
+        {
+            StopPreview();App.Log(ex);
+            PreviewMessage("Ses önizlemesi çalınamadı. Ses çıkışını kontrol et.",true);
+        }
+    }
+    private void PreviewFailed(Exception ex)
+    {
+        if(!previewPlaying||previewClosed)return;
+        StopPreview();App.Log(ex);
+        PreviewMessage("Ses önizlemesi çalınamadı. Ses çıkışını kontrol et.",true);
+    }
+    private void PreviewEnded()
+    {
+        if(!previewPlaying||previewClosed)return;
+        StopPreview();
+        PreviewMessage("Önizleme tamamlandı.");
+    }
+    private void PreviewMessage(string message,bool isError=false)
+    {
+        previewStatus.Text=message;
+        previewStatus.SetResourceReference(TextBlock.ForegroundProperty,isError?"Bad":"Muted");
+        previewStatus.Visibility=message.Length==0?Visibility.Collapsed:Visibility.Visible;
+    }
+    private void UpdatePreviewButton()
+    {
+        previewButton.Content=previewPlaying?"Durdur":"Sesi dinle";
+        AutomationProperties.SetName(previewButton,previewPlaying?"Ses önizlemesini durdur":"Seçilen alarm sesini dinle");
+    }
+    private void StopPreview()
+    {
+        previewPlaying=false;UpdatePreviewButton();
+        try{previewPlayback?.Stop();}catch(Exception ex){App.Log(ex);}
+    }
+    private void DisposePreview()
+    {
+        previewClosed=true;StopPreview();
+        var previous=previewPlayback;previewPlayback=null;
+        if(previous==null)return;
+        previous.Failed-=PreviewFailed;previous.Ended-=PreviewEnded;
+        try{previous.Dispose();}catch(Exception ex){App.Log(ex);}
     }
     private static string StartupCommand()=>"\""+Environment.ProcessPath+"\" --tray"+(App.Portable?" --portable":"");
     private static bool StartupEnabled(){try{using var k=Registry.CurrentUser.OpenSubKey(RunKey);return string.Equals(k?.GetValue(RunValue) as string,StartupCommand(),StringComparison.OrdinalIgnoreCase);}catch{return false;}}
@@ -65,6 +182,7 @@ internal sealed class SettingsWindow : Window
     }
     private void Safe(Action a){try{a();}catch(Exception ex){Ui.Error(this,ex);}}
     private void Save()=>Safe(()=>{
+        StopPreview();
         if(!int.TryParse(volume.Text,out int v)||v<0||v>100)throw new ArgumentException("Ses seviyesi 0–100 olmalı.");
         if(!int.TryParse(repeat.Text,out int r)||r<0||r>240)throw new ArgumentException("Ses tekrar aralığı 0–240 dakika olmalı.");
         Ui.ParseTime(start.Text);Ui.ParseTime(end.Text);
@@ -79,7 +197,7 @@ internal sealed class SettingsWindow : Window
             }
             SetStartup(wanted);
         }
-        try{store.SetSettings(new Dictionary<string,string>{["auto_backup"]=autoBackup.IsChecked==true?"1":"0",["theme"]=Ui.Selected(theme),["sound_enabled"]=sound.IsChecked==true?"1":"0",["volume"]=v.ToString(),["sound_repeat"]=r.ToString(),["topmost"]=topmost.IsChecked==true?"1":"0",["quiet_enabled"]=quiet.IsChecked==true?"1":"0",["quiet_start"]=start.Text.Trim(),["quiet_end"]=end.Text.Trim(),["critical_override"]=critical.IsChecked==true?"1":"0"});}
+        try{store.SetSettings(new Dictionary<string,string>{["auto_backup"]=autoBackup.IsChecked==true?"1":"0",["theme"]=Ui.Selected(theme),["sound_enabled"]=sound.IsChecked==true?"1":"0",["alarm_sound"]=SelectedTone.Id,["volume"]=v.ToString(),["sound_repeat"]=r.ToString(),["topmost"]=topmost.IsChecked==true?"1":"0",["quiet_enabled"]=quiet.IsChecked==true?"1":"0",["quiet_start"]=start.Text.Trim(),["quiet_end"]=end.Text.Trim(),["critical_override"]=critical.IsChecked==true?"1":"0"});}
         catch(Exception saveError)
         {
             if(old!=wanted)
@@ -101,6 +219,7 @@ internal sealed class SettingsWindow : Window
     private async void DataOperation(string message,Func<CancellationToken,Task> action)
     {
         if(operationRunning)return;
+        StopPreview();
         operationRunning=true;closeAfterOperation=false;operationStop=new CancellationTokenSource();
         ((UIElement)Content).IsEnabled=false;result.Text=message;
         try{await action(operationStop.Token);RefreshBackupStatus();}
@@ -177,10 +296,13 @@ internal sealed class SettingsWindow : Window
         if(File.Exists(path))throw new IOException("Bu dosya zaten var. Üzerine yazmamak için farklı bir dosya adı seç.");
     }
     private void Reset()=>Safe(()=>{
+        StopPreview();
         if(MessageBox.Show(this,"Görünüm, bildirim ve otomatik yedek ayarları varsayılana dönsün mü? Hatırlatmalar, notlar ve geçmiş korunur. Windows başlangıç tercihi değişmez.","Varsayılan ayarlar",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         store.ResetPreferences();App.ApplyTheme(store.Setting("theme","Graphite"));
         theme.SelectedItem=store.Setting("theme","Graphite");sound.IsChecked=store.Setting("sound_enabled","1")=="1";
-        volume.Text=store.Setting("volume","65");repeat.Text=store.Setting("sound_repeat","0");
+        alarmTone.SelectedValue=AlarmTones.ResolveId(store.Setting("alarm_sound",AlarmTones.DefaultId));
+        toneDescription.Text=SelectedTone.Description;
+        volume.Text=store.Setting("volume",Preferences.Defaults["volume"]);repeat.Text=store.Setting("sound_repeat","0");
         topmost.IsChecked=store.Setting("topmost","1")=="1";quiet.IsChecked=store.Setting("quiet_enabled","0")=="1";
         start.Text=store.Setting("quiet_start","22:00");end.Text=store.Setting("quiet_end","08:00");
         critical.IsChecked=store.Setting("critical_override","0")=="1";autoBackup.IsChecked=store.Setting("auto_backup","1")=="1";
