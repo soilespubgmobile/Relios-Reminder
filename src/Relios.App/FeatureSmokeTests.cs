@@ -90,6 +90,15 @@ internal static class FeatureSmokeTests
                 check("Import preview renders both conflicting contents and defaults to preserving existing records",
                     selection.IsChecked == false && details.Any(x => x.Contains(original.Notes, StringComparison.Ordinal)) &&
                     details.Any(x => x.Contains(incoming.Notes, StringComparison.Ordinal)));
+                double width=import.Width,height=import.Height;
+                import.Width=import.MinWidth;import.Height=import.MinHeight;import.UpdateLayout();
+                var surface=(FrameworkElement)import.Content;
+                var apply=Descendants<Button>(import).Single(x=>Equals(x.Content,"İçe aktar"));
+                var bounds=apply.TransformToAncestor(surface).TransformBounds(new Rect(apply.RenderSize));
+                check("Import actions remain inside the usable area at minimum window size",
+                    apply.ActualHeight>=24 && bounds.Left>=0 && bounds.Top>=0 &&
+                    bounds.Right<=surface.ActualWidth+1 && bounds.Bottom<=surface.ActualHeight+1);
+                import.Width=width;import.Height=height;import.UpdateLayout();
                 Capture(import, Path.Combine(reportDirectory, "import-preview.png"));
                 Click(import, "İçe aktar");
             });
@@ -300,9 +309,13 @@ internal static class FeatureSmokeTests
     private static void Capture(Window window, string path)
     {
         window.UpdateLayout(); var surface = (FrameworkElement)window.Content;
-        var target = new RenderTargetBitmap(Math.Max(1, (int)surface.ActualWidth), Math.Max(1, (int)surface.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+        // Render retains the top-level layout margin as an offset. Include that margin
+        // in the canvas so the right edge and footer are not cropped from the evidence.
+        int width=Math.Max(1,(int)Math.Ceiling(surface.ActualWidth+surface.Margin.Left+surface.Margin.Right));
+        int height=Math.Max(1,(int)Math.Ceiling(surface.ActualHeight+surface.Margin.Top+surface.Margin.Bottom));
+        var target = new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
         var background = new DrawingVisual();
-        using (var drawing = background.RenderOpen()) drawing.DrawRectangle(window.Background, null, new Rect(0, 0, surface.ActualWidth, surface.ActualHeight));
+        using (var drawing = background.RenderOpen()) drawing.DrawRectangle(window.Background, null, new Rect(0,0,width,height));
         target.Render(background); target.Render(surface);
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(target));
         using var output = File.Create(path); encoder.Save(output);
