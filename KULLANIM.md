@@ -72,7 +72,7 @@ Taşınabilir veri klasörü: programın yanındaki `Data`.
 
 Ana veri dosyası `reminders.db` dosyasıdır. SQLite çalışırken `-wal` ve `-shm` yardımcı dosyaları bulunabilir. Program çalışırken yalnızca ana dosyayı kopyalayarak tam yedek aldığınızı varsaymayın; uygulamadaki **Tam veri yedeği** işlevini kullanın.
 
-Günlük yedekler kendi `Backups` klasörüne yazılır. Son 30 geçerli günlük yedek saklanır. Şema yükseltmesi öncesi oluşturulan `Before-v...` yedekleri günlük temizliğe dahil değildir. Yedek önce geçici dosyada tamamlanır ve bütünlük kontrolünden sonra nihai adıyla görünür. Yedekleme hata verirse alarmlar çalışmayı sürdürür ve on dakika sonra bakım yeniden denenir.
+Günlük yedekler kendi `Backups` klasörüne yazılır. Son 30 geçerli günlük yedek saklanır. Şema yükseltmesi öncesi oluşturulan `Before-v...` yedekleri günlük temizliğe dahil değildir. Yedek önce geçici dosyada tamamlanır ve bütünlük kontrolünden sonra nihai adıyla görünür. Yedekleme hata verirse alarmlar çalışmayı sürdürür, ana pencerede uyarı görünür ve on dakika sonra bakım yeniden denenir. Başarılı yedekten sonra uyarı kalkar.
 
 Tam yedek; hatırlatmalar, notlar (arşiv/çöp dahil), bekleyen alarmlar, ayarlar ve geçmişi içerir. JSON yalnızca etkin/duraklatılmış hatırlatma tanımlarını taşır. JSON içe aktarılan kayıtlar istenmeyen alarm vermemesi için duraklatılır; aynı başlık ve tekrar kuralıyla gelen tanımlar yinelenmez.
 

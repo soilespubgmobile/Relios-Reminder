@@ -40,8 +40,7 @@ jobs:
           python tools/verify_source.py
           if ($LASTEXITCODE -ne 0) { throw 'Source verification failed.' }
       - name: Build, run core tests, smoke-test WPF, package
-        # Bootstrap only: remove -UpdateLockFiles after committing the generated lock files.
-        run: ./Build-Windows.ps1 -Runtime win-x64 -UpdateLockFiles
+        run: ./Build-Windows.ps1 -Runtime win-x64
       - name: Preserve test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

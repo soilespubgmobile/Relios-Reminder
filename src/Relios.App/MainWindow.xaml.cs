@@ -27,7 +27,7 @@ public partial class MainWindow:Window
     private NotesWindow? notesWindow;
     private Reminder? undoBefore, undoAfter;
     private ReminderSnapshot snapshot=new(new(),new());
-    private bool ready,exiting,busy,fault;
+    private bool ready,exiting,busy;
     private int refreshQueued;
     private int snapshotDirty=1;
     private string view="All";
@@ -72,7 +72,7 @@ public partial class MainWindow:Window
     private void SessionEnding(object sender,SessionEndingCancelEventArgs e){ExitApp(true);if(!exiting)e.Cancel=true;}
     private void WorkerError(Exception ex)
     {
-        App.Log(ex);Dispatcher.BeginInvoke(new Action(()=>{if(exiting)return;fault=true;HealthText.Text="Alarm motoru hata verdi; tekrar denenecek";HealthDot.Fill=BrushFor("Bad");}));
+        App.Log(ex);Dispatcher.BeginInvoke(new Action(()=>{if(exiting)return;HealthText.Text="Alarm motoru hata verdi; tekrar denenecek";HealthDot.Fill=BrushFor("Bad");}));
     }
     private void Publish(List<PendingAlarm> _,bool changed)
     {
@@ -84,10 +84,12 @@ public partial class MainWindow:Window
             try{
                 // Read current state, not an old queued payload: an acknowledgement may have happened meanwhile.
                 var now=DateTimeOffset.UtcNow;
-                if(fault){fault=false;HealthText.Text="Alarm motoru aktif";HealthDot.Fill=BrushFor("Good");}
+                bool maintenanceIssue=worker?.MaintenanceIssue!=null&&store.Setting("auto_backup","1")=="1";
+                HealthText.Text=maintenanceIssue?"Alarmlar aktif · yedekleme yeniden denenecek":"Alarm motoru aktif";
+                HealthDot.Fill=BrushFor(maintenanceIssue?"Warn":"Good");
                 if(Interlocked.Exchange(ref snapshotDirty,0)==1||now-lastRefresh>=TimeSpan.FromSeconds(30)||now<lastRefresh||lastDay!=DateTime.Today){lastRefresh=now;lastDay=DateTime.Today;Reload();}
                 alarm.Update(store.Ready(now));
-            }catch(Exception ex){App.Log(ex);fault=true;HealthText.Text="Bildirim hatası; tekrar denenecek";HealthDot.Fill=BrushFor("Bad");}
+            }catch(Exception ex){App.Log(ex);HealthText.Text="Bildirim hatası; tekrar denenecek";HealthDot.Fill=BrushFor("Bad");}
         }));
     }
     private void Reload(){snapshot=store.Snapshot();Refresh();}

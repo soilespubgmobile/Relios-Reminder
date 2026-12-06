@@ -181,7 +181,13 @@ internal sealed class NotesWindow : Window
             title.Text = note?.Title ?? ""; content.Text = note?.Content ?? "";
             title.IsEnabled = content.IsEnabled = note is not null;
             title.IsReadOnly = content.IsReadOnly = note?.Deleted == true;
-            title.ClearUndo(); content.ClearUndo();
+            // WPF clears the undo stack when undo is disabled; never carry edits between notes.
+            foreach (var field in new[] { title, content })
+            {
+                bool undoEnabled = field.IsUndoEnabled;
+                field.IsUndoEnabled = false;
+                field.IsUndoEnabled = undoEnabled;
+            }
             bool has = note is not null, deleted = note?.Deleted == true;
             foreach (var button in new[] { pin, archive, trash, restore, erase, remind, export }) button.IsEnabled = has;
             pin.Visibility = archive.Visibility = trash.Visibility = remind.Visibility = deleted ? Visibility.Collapsed : Visibility.Visible;
@@ -299,7 +305,7 @@ internal sealed class NotesWindow : Window
     private void DeleteCurrent()
     {
         if (current is not { Deleted: true } note) return;
-        if (MessageBox.Show(this, "Bu not kalıcı olarak silinsin mi? Bu işlem geri alınamaz.", "Notu kalıcı sil", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        if (MessageBox.Show(this, "Bu not kalıcı olarak silinsin mi? Bu işlem geri alınamaz.", "Notu kalıcı sil", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try { store.DeleteNote(note); SetEditor(null); if (RefreshList()) SelectFirst(); }
         catch (Exception ex) { ShowSaveError(ex); }
     }
@@ -314,7 +320,7 @@ internal sealed class NotesWindow : Window
     private void ReloadCurrent()
     {
         if (current is null) return;
-        if (dirty && MessageBox.Show(this, "Penceredeki kaydedilmemiş değişiklikler bırakılıp son kayıt yüklensin mi? İstersen önce metin olarak dışa aktarabilirsin.", "Son kaydı yükle", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        if (dirty && MessageBox.Show(this, "Penceredeki kaydedilmemiş değişiklikler bırakılıp son kayıt yüklensin mi? İstersen önce metin olarak dışa aktarabilirsin.", "Son kaydı yükle", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try { var note = store.GetNote(current.Id); SetEditor(note); RefreshList(note?.Id); }
         catch (Exception ex) { ShowSaveError(ex); }
     }
@@ -369,6 +375,20 @@ internal sealed class NotesWindow : Window
         title.Text = "İş planı"; content.Text = "Çevrimdışı not\nİkinci satır ığüşöç";
         if (!TrySavePending() || store.GetNote(current.Id)?.Content != content.Text) throw new InvalidOperationException("Not kaydı doğrulanamadı.");
         var id = current.Id;
+        title.SelectAll(); title.SelectedText = "İş planı güncel";
+        content.Select(content.Text.Length, 0); content.SelectedText = "\nDüzenleme";
+        if (!title.CanUndo || !content.CanUndo) throw new InvalidOperationException("Not düzenlemesinin geri alma geçmişi oluşmadı.");
+        if (!TrySavePending()) throw new InvalidOperationException("Not geçişinden önce kayıt başarısız.");
+        var savedTitle = title.Text; var savedContent = content.Text;
+        var other = store.SaveNote(new Note { Title = "Ayrı not", Content = "Başka kaydın metni" });
+        RefreshList(id);
+        list.SelectedItem = list.Items.Cast<ListBoxItem>().Single(x => ((NoteSummary)x.Tag).Id == other.Id);
+        if (current?.Id != other.Id || title.CanUndo || content.CanUndo || title.Undo() || content.Undo() ||
+            title.Text != other.Title || content.Text != other.Content)
+            throw new InvalidOperationException("Önceki notun geri alma geçmişi farklı bir nota taşındı.");
+        list.SelectedItem = list.Items.Cast<ListBoxItem>().Single(x => ((NoteSummary)x.Tag).Id == id);
+        if (current?.Id != id || title.Text != savedTitle || content.Text != savedContent)
+            throw new InvalidOperationException("Notlar arasında geçişte kayıtlı metin korunamadı.");
         ChangeState(n => n with { Pinned = true }, false);
         if (store.GetNote(id)?.Pinned != true) throw new InvalidOperationException("Not sabitlenemedi.");
         ChangeState(n => n with { Archived = true }, true);

@@ -14,6 +14,8 @@ public sealed class AlarmWorker : IDisposable
     private readonly SemaphoreSlim signal=new(0,1);
     private readonly Task task;
     private int disposed;
+    private string? maintenanceIssue;
+    public string? MaintenanceIssue => Volatile.Read(ref maintenanceIssue);
     public AlarmWorker(Store store,Action<List<PendingAlarm>,bool> publish,Action<Exception> error,TimeProvider? clock=null,Func<TimeZoneInfo>? zone=null,Action<Exception>? maintenanceError=null)
     {
         this.store=store;this.publish=publish;this.error=error;this.maintenanceError=maintenanceError;this.clock=clock??TimeProvider.System;this.zone=zone??(()=>TimeZoneInfo.Local);
@@ -34,8 +36,13 @@ public sealed class AlarmWorker : IDisposable
                     (!attemptedBackup || clock.GetElapsedTime(lastBackupAttempt)>=TimeSpan.FromMinutes(10)))
                 {
                     lastBackupAttempt=clock.GetTimestamp();attemptedBackup=true;
-                    try{store.DailyBackup(day);backupDay=day;}
-                    catch(Exception ex){try{maintenanceError?.Invoke(new IOException("Relios günlük yedeği alınamadı: "+ex.Message,ex));}catch{}}
+                    try{store.DailyBackup(day);backupDay=day;Volatile.Write(ref maintenanceIssue,null);}
+                    catch(Exception ex)
+                    {
+                        // Keep the UI message short and independent of exception paths or personal data.
+                        Volatile.Write(ref maintenanceIssue,"Günlük yedek alınamadı; 10 dakika sonra tekrar denenecek.");
+                        try{maintenanceError?.Invoke(new IOException("Relios günlük yedeği alınamadı: "+ex.Message,ex));}catch{}
+                    }
                 }
             }
             catch(Exception ex){hadError=true;delay=Math.Min(30000,Math.Max(2000,delay*2));try{error(ex);}catch{}}

@@ -54,7 +54,9 @@ try {
 # shared core project's assets with the selected Windows runtime identifier.
 if (-not $OfflineBuild) {
     # Quote MSBuild property switches so PowerShell forwards one argument.
-    Invoke-DotNet restore $app -r $Runtime '--property:SelfContained=true' @restoreOptions
+    # dotnet restore -r sets RuntimeIdentifiers (plural). Set the singular build
+    # property explicitly so restore and publish select the same per-RID lock file.
+    Invoke-DotNet restore $app "--property:RuntimeIdentifier=$Runtime" '--property:SelfContained=true' @restoreOptions
 }
 Invoke-DotNet publish $app -c Release -r $Runtime --self-contained true --no-restore -o $output
 

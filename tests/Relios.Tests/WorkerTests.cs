@@ -21,6 +21,9 @@ internal static class WorkerTests
                 _=>Interlocked.Increment(ref schedulerErrors),clock,()=>TimeZoneInfo.Utc,_=>failed.Set()))
             {
                 if(!failed.Wait(TimeSpan.FromSeconds(5)))throw new Exception("No maintenance failure was reported.");
+                var issue=worker.MaintenanceIssue;
+                if(string.IsNullOrWhiteSpace(issue) || issue.Length>160)
+                    throw new Exception("Maintenance failure has no bounded user-visible status.");
                 File.Delete(backupFolder);
                 clock.Advance(TimeSpan.FromMinutes(10));
                 var wall=clock.GetUtcNow().UtcDateTime;
@@ -28,7 +31,8 @@ internal static class WorkerTests
                 worker.Wake();
                 if(!delivered.Wait(TimeSpan.FromSeconds(5)))throw new Exception("Alarm was not delivered after backup failure.");
                 var backup=Path.Combine(backupFolder,"Relios-Daily-20261207.db");
-                if(!SpinWait.SpinUntil(()=>File.Exists(backup),TimeSpan.FromSeconds(5)))throw new Exception("Daily backup was not retried.");
+                if(!SpinWait.SpinUntil(()=>File.Exists(backup) && worker.MaintenanceIssue is null,TimeSpan.FromSeconds(5)))
+                    throw new Exception("Daily backup was not retried or its failure status did not clear.");
                 using var restored=new Store(backup);
                 if(restored.CheckIntegrity()!="ok" || restored.Snapshot().Pending.Count!=1)throw new Exception("Retry backup is incomplete.");
                 if(Volatile.Read(ref schedulerErrors)!=0)throw new Exception("Maintenance failure escaped into alarm scheduling.");
