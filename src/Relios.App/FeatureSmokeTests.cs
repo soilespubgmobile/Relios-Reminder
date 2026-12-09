@@ -79,6 +79,44 @@ internal static class FeatureSmokeTests
             Modal(leapEditor, () => Click(leapEditor, "Kaydet"));
             check("Duplicate draft preserves a leap-day yearly anchor and hidden seconds", leapCopy?.Anchor == leap && leapCopy.Repeat == RepeatKind.Yearly);
 
+            Reminder? planned=null;
+            var linked=store.SaveNote(new Note{Title="Deneme servis notu"});
+            var planEditor=new EditorWindow(null,(record,_)=>{planned=record;return true;},
+                new Reminder{Anchor=anchor,Due=anchor,Title="Bakım",Repeat=RepeatKind.Monthly},noteChoices:store.NoteChoices()){Owner=main};
+            Modal(planEditor,()=>
+            {
+                Descendants<CheckBox>(planEditor).Single(c=>Equals(c.Content,"Gün içinde yapılacak iş")).IsChecked=true;
+                Descendants<CheckBox>(planEditor).Single(c=>Equals(c.Content,"Bitmediyse seçili saatte hatırlat")).IsChecked=true;
+                Descendants<CheckBox>(planEditor).Single(c=>Equals(c.Content,"Tekrarı tamamladığım tarihten say")).IsChecked=true;
+                Input(planEditor,"Ön uyarılar · kaç gün önce? (örn. 30, 7, 1)").Text="7, 1";
+                Descendants<ComboBox>(planEditor).Single(c=>AutomationProperties.GetName(c)=="Bağlı not").SelectedValue=linked.Id;
+                Click(planEditor,"Kaydet");
+            });
+            check("Planning editor saves relative cadence, day task, evening, multiple leads and linked note",planned is {AfterCompletion:true,DayOnly:true,DayAlert:true,LeadDays:"1,7"} && planned.LinkedNote==linked.Id);
+            var planId=store.Save(planned!);main.RefreshTheme();
+            var planRow=list.Items.Cast<object>().Single(row=>(string?)row.GetType().GetProperty("Title")?.GetValue(row)=="Bakım");
+            list.SelectedItem=planRow;
+            var move=(Button)main.FindName("MoveButton");
+            var target=anchor.AddDays(-1);
+            Exception? moveError=null;
+            Application.Current.Dispatcher.BeginInvoke(new Action(()=>
+            {
+                var window=Application.Current.Windows.Cast<Window>().Single(x=>x.Title=="Yalnız bu tarihi taşı");
+                try{Input(window,"Yeni tarih").Text=target.ToString("dd.MM.yyyy");Click(window,"Bu tarihi taşı");}
+                catch(Exception ex){moveError=ex;}
+                finally{if(window.IsVisible)window.Close();}
+            }),DispatcherPriority.ApplicationIdle);
+            move.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(moveError!=null)throw moveError;
+            check("Main list move command changes one occurrence without changing the recurrence rule",
+                store.Snapshot().Pending.Any(p=>p.ReminderId==planId && p.Moved && p.AvailableAt.LocalDateTime.Date==target.Date));
+            var linkButton=(Button)main.FindName("LinkedButton");
+            linkButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();
+            var openedNote=Application.Current.Windows.OfType<NotesWindow>().Single();
+            check("Linked note action opens the saved note in the real editor",Descendants<TextBox>(openedNote).Any(box=>box.Text==linked.Title));
+            openedNote.Close();store.ChangeState(planId,ReminderState.Paused,true);store.Purge(planId);
+            store.DeleteNote(store.SaveNote(linked with{Deleted=true}));
+
             var incoming = original with { Notes = "Aktarımda gelen farklı açıklama\nTam metin korunur.", Category = "Kişisel" };
             var newItem = original with { Title = "Aktarılan yeni kayıt", Pinned = false };
             string json = JsonSerializer.Serialize(new Store.ExportFile(2, new List<Reminder> { incoming, newItem }));
@@ -171,7 +209,167 @@ internal static class FeatureSmokeTests
         {
             notes?.Close(); main?.CloseForSmoke();
         }
+        TestDisplayedOccurrences(check,folder);
+        TestStaleCard(check, folder);
+        TestUntimedEditor(check, folder);
+        TestOccurrenceStatus(check, folder);
         RestoreScenarios(check, folder, reportDirectory);
+    }
+
+    private static void TestDisplayedOccurrences(Action<string,bool> check,string folder)
+    {
+        using var store=new Store(Path.Combine(folder,"occurrences.db"));
+        var day=DateTime.Today;
+        var weeklyDate=day.AddDays(7).AddHours(9);
+        long weeklyId=store.Save(new Reminder{Title="Haftalık",Anchor=weeklyDate,Due=weeklyDate,Repeat=RepeatKind.Weekly,Sound=false});
+        long untimedId=store.Save(new Reminder{Title="Yarınki iş",Anchor=day.AddDays(1),Due=day.AddDays(1),DayOnly=true,Sound=false});
+        long dailyId=store.Save(new Reminder{Title="Saat verilmemiş günlük iş",Anchor=day.AddDays(-1),Due=day.AddDays(-1),Repeat=RepeatKind.Daily,DayOnly=true,Sound=false});
+        store.GenerateDue(Schedule.ToUtc(day.AddDays(-1),TimeZoneInfo.Local),TimeZoneInfo.Local);
+        store.GenerateDue(DateTimeOffset.Now,TimeZoneInfo.Local);
+        var window=new MainWindow(store,enableServices:false);
+        try
+        {
+            ShowAndLayout(window);
+            var list=(ListBox)window.FindName("TaskList");
+            ((Button)window.FindName("NavToday")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check("Today shows today's untimed repeat when yesterday is still pending",list.Items.Count==1);
+            list.SelectedIndex=0;
+            var actual=list.SelectedItem!;
+            check("Today displays today's own date",Equals(actual.GetType().GetProperty("When")!.GetValue(actual),day.ToString("dd.MM.yyyy",Ui.Tr)));
+            ((Button)window.FindName("DoneButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check("Completing the Today row leaves yesterday pending and removes only today",
+                list.Items.Count==0 && store.Snapshot().Pending.Single(p=>p.ReminderId==dailyId).ScheduledWall==day.AddDays(-1));
+            ((Button)window.FindName("NavAll")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            void Move(string title,DateTime expected,DateTime replacement)
+            {
+                list.SelectedItem=list.Items.Cast<object>().Single(x=>Equals(x.GetType().GetProperty("Title")!.GetValue(x),title));
+                var move=(Button)window.FindName("MoveButton");
+                Exception? error=null;bool opened=false;
+                Application.Current.Dispatcher.BeginInvoke(new Action(()=>
+                {
+                    var dialog=Application.Current.Windows.Cast<Window>().SingleOrDefault(x=>x.Title=="Yalnız bu tarihi taşı");
+                    try
+                    {
+                        if(dialog==null)throw new InvalidOperationException("Tarih taşıma penceresi açılmadı.");
+                        opened=true;
+                        var field=Input(dialog,"Yeni tarih");
+                        if(field.Text!=expected.ToString("dd.MM.yyyy"))throw new InvalidOperationException("Listede gösterilen tarih açılmadı.");
+                        field.Text=replacement.ToString("dd.MM.yyyy");Click(dialog,"Bu tarihi taşı");
+                    }
+                    catch(Exception ex){error=ex;}
+                    finally{if(dialog?.IsVisible==true)dialog.Close();}
+                }),DispatcherPriority.ApplicationIdle);
+                move.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(error!=null)throw error;
+                if(!opened)throw new InvalidOperationException("Tarih taşıma kullanılabilir değil.");
+            }
+            Move("Haftalık",weeklyDate,weeklyDate.AddDays(-1));
+            var first=store.Snapshot().Pending.Single(p=>p.ReminderId==weeklyId);
+            Move("Haftalık",weeklyDate.AddDays(-1),weeklyDate.AddDays(1));
+            var moved=store.Snapshot().Pending.Single(p=>p.ReminderId==weeklyId);
+            check("Moving twice from the actual list edits the same queued occurrence and leaves next week intact",
+                moved.Id==first.Id && moved.ScheduledWall==weeklyDate && moved.AvailableAt.LocalDateTime==weeklyDate.AddDays(1) && store.Get(weeklyId)!.Due==weeklyDate.AddDays(7));
+            Move("Yarınki iş",day.AddDays(1),day);
+            ((Button)window.FindName("NavToday")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check("Moving tomorrow's untimed task to today from the list keeps it silent and visible",
+                list.Items.Cast<object>().Any(x=>Equals(x.GetType().GetProperty("Title")!.GetValue(x),"Yarınki iş")) &&
+                !store.Ready(DateTimeOffset.Now).Any(p=>p.ReminderId==untimedId));
+        }
+        finally{window.CloseForSmoke();}
+    }
+
+    private static void TestStaleCard(Action<string, bool> check, string folder)
+    {
+        using var store = new Store(Path.Combine(folder, "stale-card.db"));
+        var now = DateTimeOffset.Now;
+        var original = now.LocalDateTime.AddMinutes(-5);
+        long id = store.Save(new Reminder { Title = "Taşınan alarm", Anchor = original, Due = original, Sound = false });
+        store.GenerateDue(now, TimeZoneInfo.Local);
+        var otherCards = Application.Current.Windows.OfType<AlarmWindow>().ToHashSet();
+        var window = new MainWindow(store, enableServices: false);
+        try
+        {
+            var card = Application.Current.Windows.OfType<AlarmWindow>().Single(c => !otherCards.Contains(c));
+            card.Update(store.Ready(now));
+            var future = original.Date.AddDays(2).AddHours(15);
+            store.MoveOccurrence(store.Get(id)!, future, now, TimeZoneInfo.Local);
+            // A click can reach the old card before the dispatcher's next refresh.
+            card.done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var movedAt = Schedule.ToUtc(future, TimeZoneInfo.Local);
+            check("Completing a stale card preserves the moved alarm for its new time",
+                store.Get(id)!.State == ReminderState.Active && store.Ready(now).Count == 0 &&
+                store.Ready(movedAt).SingleOrDefault() is { Moved: true } alarm && alarm.AvailableAt == movedAt);
+            long paused = store.Save(new Reminder { Title="Kategori arası", Category="İş", Anchor=original, Due=original, Sound=false });
+            store.GenerateDue(now,TimeZoneInfo.Local);
+            card.Update(store.Ready(now));
+            var tomorrow = now.LocalDateTime.Date.AddDays(1);
+            store.PauseCategory("İş",tomorrow,now,TimeZoneInfo.Local);
+            card.done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var resume = Schedule.ToUtc(tomorrow,TimeZoneInfo.Local);
+            store.GenerateDue(resume,TimeZoneInfo.Local);
+            check("A card clicked after a category break starts preserves the one-off alarm for the return day",
+                store.Get(paused)!.State == ReminderState.Active && store.Ready(resume).Any(p=>p.ReminderId==paused));
+        }
+        finally { window.CloseForSmoke(); }
+    }
+
+    private static void TestUntimedEditor(Action<string,bool> check,string folder)
+    {
+        var day = DateTime.Today;
+        var now = day.AddHours(14);
+        var silent = new Reminder { Title="Bugünkü iş", Due=day, Anchor=day, DayOnly=true, Sound=false };
+        check("The editor uses the calendar day for untimed tasks and the clock for timed alerts",
+            EditorWindow.PastDateWarning(silent,now) == null &&
+            EditorWindow.PastDateWarning(silent with { Due=day.AddDays(1) },now) == null &&
+            EditorWindow.PastDateWarning(silent with { Due=day.AddDays(-1) },now)?.Contains("saatsiz") == true &&
+            EditorWindow.PastDateWarning(silent with { DayAlert=true },now)?.Contains("gecikmiş alarm") == true);
+        using var store = new Store(Path.Combine(folder,"today-editor.db"));
+        var editor = new EditorWindow(null,(r,_)=>{store.Save(r);return true;},silent);
+        Modal(editor,()=>
+        {
+            Input(editor,"Tarih · GG.AA.YYYY").Text = DateTime.Today.ToString("dd.MM.yyyy");
+            Click(editor,"Kaydet");
+        });
+        var saved = store.Load().Single();
+        store.GenerateDue(DateTimeOffset.Now,TimeZoneInfo.Local);
+        check("Saving today's untimed task through the editor leaves it actionable and silent",
+            saved.DayOnly && !saved.DayAlert && saved.Due==DateTime.Today && store.Snapshot().Pending.Count==1 && store.Ready(DateTimeOffset.Now).Count==0);
+    }
+
+    private static void TestOccurrenceStatus(Action<string, bool> check, string folder)
+    {
+        using var store = new Store(Path.Combine(folder, "row-status.db"));
+        var day = DateTime.Today;
+        var now = DateTimeOffset.Now;
+        var previous = day.AddDays(-6).AddHours(9);
+        long weekly = store.Save(new Reminder { Title = "Haftalık", Anchor = previous, Due = previous, Repeat = RepeatKind.Weekly, Sound = false });
+        store.Save(new Reminder { Title = "Saatli günlük iş", Anchor = day, Due = day, DayOnly = true, DayAlert = true, Sound = false });
+        store.Save(new Reminder { Title = "Saatsiz günlük iş", Anchor = day, Due = day, DayOnly = true, Sound = false });
+        store.GenerateDue(now, TimeZoneInfo.Local);
+        var alarm = store.Ready(now).Single(p => p.ReminderId == weekly);
+        store.Act(alarm.Id, AlarmAction.Snooze, now, now.AddDays(3));
+        var window = new MainWindow(store, enableServices: false);
+        try
+        {
+            var list = (ListBox)window.FindName("TaskList");
+            string Status(string title)
+            {
+                var row = list.Items.Cast<object>().Single(x => Equals(x.GetType().GetProperty("Title")!.GetValue(x), title));
+                return (string)row.GetType().GetProperty("Status")!.GetValue(row)!;
+            }
+            void Navigate(string name) => ((Button)window.FindName(name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Navigate("NavUpcoming");
+            check("A future regular occurrence keeps its waiting status when a different occurrence was snoozed",
+                Status("Haftalık") == "Bekliyor");
+            store.Act(alarm.Id, AlarmAction.Snooze, now, now.AddMinutes(1));
+            window.RefreshTheme();
+            check("Upcoming displays snoozed status when that exact occurrence is next", Status("Haftalık") == "Ertelendi");
+            Navigate("NavOverdue");
+            check("An overdue timed day task shows overdue status on its scheduled day", Status("Saatli günlük iş") == "Gecikti");
+            Navigate("NavToday");
+            check("An untimed task keeps its today status through the day", Status("Saatsiz günlük iş") == "Bugün");
+        }
+        finally { window.CloseForSmoke(); }
     }
 
     private static void RestoreScenarios(Action<string, bool> check, string folder, string reportDirectory)
@@ -198,10 +396,15 @@ internal static class FeatureSmokeTests
             previewWindow = new RestoreWindow(activePath) { Owner = originalWindow };
             ShowAndLayout(previewWindow);
             Await(previewWindow.PreparePathAsync(backup));
+            if(previewWindow.CurrentPreview is not {ReminderCount:1,NoteCount:1,ActiveReminderCount:1,PendingAlarmCount:1})
+                throw new InvalidOperationException("Restore preview fixture mismatch: "+previewWindow.CurrentPreview+" · "+previewWindow.StatusMessage);
             check("Restore window validates and displays backup counts before changing active data",
                 previewWindow.CurrentPreview is { ReminderCount: 1, NoteCount: 1, ActiveReminderCount: 1, PendingAlarmCount: 1 } &&
                 active.Load().Count == 0 && active.FindNotes(NoteView.Active).Items.Single().Title == "Mevcut not" &&
                 Descendants<Button>(previewWindow).Single(x => Equals(x.Content, "Bu yedeği geri yükle")).IsEnabled);
+            check("Restore window warns when the only due reminder is already in the alarm queue",
+                previewWindow.CurrentPreview?.OverdueReminderCount == 1 &&
+                Descendants<TextBlock>(previewWindow).Any(t=>t.Text.Contains("Yedekte zamanı gelmiş 1 etkin hatırlatma")));
             Capture(previewWindow, Path.Combine(reportDirectory, "restore-preview.png"));
             AppearanceSmokeTests.CheckWindowTheme(check,previewWindow,"Restore preview Graphite");
             Click(previewWindow, "Vazgeç"); previewWindow = null;

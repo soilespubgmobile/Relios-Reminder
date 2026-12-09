@@ -258,6 +258,13 @@ internal sealed class NotesWindow : Window
         catch (Exception ex) { ShowSaveError(ex); RestoreSelection(); }
     }
 
+    internal void OpenLinked(Note n)
+    {
+        if(!TrySavePending())return;
+        view.SelectedIndex=(int)(n.Archived?NoteView.Archived:NoteView.Active);
+        search.Text="";RefreshList(n.Id);SetEditor(store.GetNote(n.Id));RestoreSelection();
+    }
+
     private void RestoreSelection()
     {
         refreshing = true;

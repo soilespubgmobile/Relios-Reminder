@@ -20,11 +20,13 @@ internal sealed class RestoreWindow : Window
     private PreparedRestore? candidate;
     private bool accepted, closeRequested;
     internal PreparedRestore? Prepared { get; private set; }
+    internal string StatusMessage=>status.Text;
     internal RestorePreview? CurrentPreview => candidate?.Preview;
 
-    internal RestoreWindow(string activePath)
+    private readonly bool rescue;
+    internal RestoreWindow(string activePath,bool rescue=false)
     {
-        this.activePath = activePath;
+        this.activePath = activePath;this.rescue=rescue;
         Ui.Window(this, "Relios Reminder · Yedekten geri yükle", 610, 620);
         var body = Ui.Body("Yedekten geri yükle", "Daha önce oluşturulmuş bir Relios tam yedeğini seç. Önce içeriği doğrulanır ve özeti gösterilir.");
         source = Ui.Text("Henüz yedek seçilmedi.", 13, "Muted");
@@ -33,7 +35,7 @@ internal sealed class RestoreWindow : Window
         body.Children.Add(choose);
         preview = new StackPanel { Margin = new Thickness(0, 12, 0, 12) };
         body.Children.Add(preview);
-        body.Children.Add(Ui.Text("Geri yükleme, programdaki hatırlatmaları, notları, ayarları ve geçmişi seçilen yedekteki durumla değiştirir. Mevcut durum, işlemden önce ayrı bir tam yedekte korunur.", 13, "Muted"));
+        body.Children.Add(Ui.Text(rescue?"Kurtarılan veri ayrı bir veritabanında açılır. Önceki dosyalar yerlerinde korunur.":"Geri yükleme, programdaki hatırlatmaları, notları, ayarları ve geçmişi seçilen yedekteki durumla değiştirir. Mevcut durum, işlemden önce ayrı bir tam yedekte korunur.", 13, "Muted"));
         body.Children.Add(Ui.Text("Geri yüklenen etkin hatırlatmalar duraklatılır. Bekleyen ve ertelenen alarmlar korunur; hatırlatmayı yeniden etkinleştirdiğinde çalışabilir. Geri yükleme sonrasında Duraklatılmış bölümünü gözden geçir.", 13, "Muted"));
         status = Ui.Text("", 13, "Muted");
         body.Children.Add(status);
@@ -77,7 +79,7 @@ internal sealed class RestoreWindow : Window
             restore.IsEnabled = true;
         }
         catch (OperationCanceledException) { status.Text = "Yedek hazırlığı iptal edildi. Mevcut veriler değişmedi."; }
-        catch (Exception ex) { status.Text = "Yedek kullanılamadı. Mevcut veriler değişmedi."; if (!closeRequested) Ui.Error(this, ex); }
+        catch (Exception ex) { status.Text = "Yedek kullanılamadı: "+ex.Message; if (!closeRequested) Ui.Error(this, ex); }
         finally
         {
             preparation = null;
@@ -96,7 +98,7 @@ internal sealed class RestoreWindow : Window
         preview.Children.Add(Ui.Text($"{value.ActiveReminderCount} etkin hatırlatma duraklatılacak. {value.PendingAlarmCount} bekleyen/ertelenen alarm kaydı var.", 13, "Muted"));
         if (value.OverdueReminderCount > 0)
             preview.Children.Add(Ui.Text($"Yedekte zamanı gelmiş {value.OverdueReminderCount} etkin hatırlatma var. Yeniden etkinleştirmeden önce tarihlerini gözden geçir.", 13, "Fg"));
-        if (value.SourceSchemaVersion < 3)
+        if (value.SourceSchemaVersion < 5)
             preview.Children.Add(Ui.Text("Eski yedek, bu sürüme uygun biçime ayrı bir kopyada dönüştürüldü. Seçtiğin özgün yedek korundu.", 13, "Muted"));
     }
 
@@ -105,7 +107,7 @@ internal sealed class RestoreWindow : Window
         if (preparation is not null || candidate is null) return;
         var value = candidate.Preview;
         if (MessageBox.Show(this,
-            $"Mevcut veriler, seçilen yedekteki {value.ReminderCount} hatırlatma ve {value.NoteCount} notla birlikte değiştirilsin mi?\n\nMevcut durumun tam yedeği korunacak. Etkin hatırlatmalar duraklatılmış olarak açılacak.",
+            rescue?$"Ayrı bir veri dosyasında {value.ReminderCount} hatırlatma ve {value.NoteCount} not kurtarılsın mı? Eski dosyalar korunur.":$"Mevcut veriler, seçilen yedekteki {value.ReminderCount} hatırlatma ve {value.NoteCount} notla birlikte değiştirilsin mi?\n\nMevcut durumun tam yedeği korunacak. Etkin hatırlatmalar duraklatılmış olarak açılacak.",
             "Yedekten geri yükle", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         accepted = true;
         Prepared = candidate;

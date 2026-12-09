@@ -49,9 +49,29 @@ public partial class App : Application
                     MessageBox.Show("Relios Reminder zaten çalışıyor. Penceresi henüz açılamadı; saatin yanındaki simgeden açabilirsin.","Relios Reminder");
                 Shutdown();return;
             }
-            var databasePath=Path.Combine(DataFolder,"reminders.db");
-            var recovery=Recovery.RecoverInterrupted(databasePath);
-            var store = new Store(databasePath);
+            Store store;
+            RestoreRecoveryResult recovery;
+            try
+            {
+                var databasePath=Recovery.ActiveDatabase(DataFolder);
+                recovery=Recovery.RecoverInterrupted(databasePath);
+                store=new Store(databasePath);
+                try {store.Snapshot();} catch {store.Dispose();throw;}
+            }
+            catch(Exception openError)
+            {
+                Log(openError);
+                if(MessageBox.Show("Veri dosyası açılamadı.\n\n"+openError.Message+"\n\nBir tam yedekten kurtarmak ister misin? Mevcut dosyalar yerinde korunur.",
+                    "Relios · Yedekten kurtar",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)
+                {Shutdown(1);return;}
+                ApplyTheme("Graphite");
+                var target=Recovery.RescueTarget(DataFolder);
+                var dialog=new RestoreWindow(target,true);
+                if(dialog.ShowDialog()!=true || dialog.Prepared is not {} prepared){Shutdown(1);return;}
+                using(prepared)Recovery.ActivateRescue(prepared);
+                store=new Store(Recovery.ActiveDatabase(DataFolder));
+                recovery=new RestoreRecoveryResult(RestoreRecoveryOutcome.Restored);
+            }
             try
             {
                 ApplyTheme(store.Setting("theme","Graphite"));

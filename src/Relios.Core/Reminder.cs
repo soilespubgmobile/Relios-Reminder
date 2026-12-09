@@ -23,6 +23,11 @@ public sealed record Reminder
     public DateTime? EndDate { get; init; }
     // Canonical, culture-independent dates. Equality remains stable for optimistic edits.
     public string Exceptions { get; init; } = "";
+    public bool AfterCompletion { get; init; }
+    public bool DayOnly { get; init; }
+    public bool DayAlert { get; init; }
+    public string LeadDays { get; init; } = "";
+    public long? LinkedNote { get; init; }
     public bool Scheduled { get; init; } = true;
     public bool Sound { get; init; } = true;
     public bool Pinned { get; init; }
@@ -31,7 +36,30 @@ public sealed record Reminder
 }
 
 public sealed record PendingAlarm(long Id, long ReminderId, string Title, string Notes, string Category,
-    string Priority, DateTime ScheduledWall, DateTimeOffset AvailableAt, bool Sound, bool Snoozed);
+    string Priority, DateTime ScheduledWall, DateTimeOffset AvailableAt, bool Sound, bool Snoozed, int LeadDays = 0, bool Moved = false, bool SilentDay = false,long? LinkedNote = null);
+// The list and its commands share the exact same scheduled or queued occurrence.
+public sealed record OccurrenceTarget(long ReminderId,DateTimeOffset At,long? PendingId)
+{
+    public static OccurrenceTarget? First(Reminder reminder,IEnumerable<PendingAlarm> pending,TimeZoneInfo zone,DateTime? day=null)
+    {
+        bool Includes(DateTimeOffset at)=>!day.HasValue || TimeZoneInfo.ConvertTime(at,zone).Date==day.Value.Date;
+        OccurrenceTarget? first=null;
+        if(reminder.Scheduled)
+        {
+            var scheduled=Schedule.ToUtc(reminder.Due,zone);
+            if(Includes(scheduled))first=new(reminder.Id,scheduled,null);
+        }
+        foreach(var alarm in pending)
+        {
+            if(alarm.ReminderId!=reminder.Id || !Includes(alarm.AvailableAt))continue;
+            if(first is null || alarm.AvailableAt<first.At ||
+               (alarm.AvailableAt==first.At && (first.PendingId is null || alarm.Id<first.PendingId)))
+                first=new(reminder.Id,alarm.AvailableAt,alarm.Id);
+        }
+        return first;
+    }
+}
+
 public sealed record HistoryEntry(string Title, string Action, DateTimeOffset At);
 public sealed record ReminderSnapshot(List<Reminder> Reminders, List<PendingAlarm> Pending);
 public enum AlarmAction { Complete, Skip, Snooze }
@@ -56,6 +84,11 @@ public static class Schedule
             r.Anchor.Year is < 1900 or > 9998 || r.Due.Year is < 1900 or > 9998 || r.Due < r.Anchor ||
             (r.EndDate is DateTime end && (end.Year is < 1900 or > 9998 || end.Date < r.Anchor.Date || (r.Scheduled && end.Date < r.Due.Date))) || r.WeekMask is < 1 or > 127)
             throw new ArgumentException("Hatırlatma bilgileri geçersiz. Tarih, başlık ve tekrar seçeneklerini kontrol et.");
+        if (r.AfterCompletion && r.Repeat is not (RepeatKind.Minutes or RepeatKind.Hours or RepeatKind.Daily or RepeatKind.Weekly or RepeatKind.Monthly or RepeatKind.Yearly))
+            throw new ArgumentException("Tamamlamadan saymak için aralıklı bir tekrar seç.");
+        if (r.DayOnly && r.Repeat is RepeatKind.Minutes or RepeatKind.Hours)
+            throw new ArgumentException("Günlük iş için dakika veya saat tekrarı seçilemez.");
+        if (r.LeadDays != NormalizeLeads(r.LeadDays) || r.LinkedNote is <= 0) throw new ArgumentException("Ön uyarı veya bağlı not geçersiz.");
         var excluded=ParseExceptions(r.Exceptions);
         if(r.Exceptions!=FormatExceptions(excluded) || (r.Scheduled && excluded.Contains(r.Due.Date)))
             throw new ArgumentException("Atlanacak tarihler geçersiz veya sıradaki alarm atlanacak bir tarihe denk geliyor.");
@@ -68,6 +101,20 @@ public static class Schedule
     }
     private static DateTime? Limit(Reminder r, DateTime candidate) => candidate.Year > 9998 ||
         (r.EndDate is DateTime end && candidate.Date > end.Date) ? null : candidate;
+
+    public static string NormalizeLeads(string value)
+    {
+        if (value == null || value.Length > 120) throw new ArgumentException("Ön uyarılar geçersiz.");
+        var days = new SortedSet<int>();
+        foreach (var part in value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var day) || day < 1 || day > 366)
+                throw new ArgumentException("Ön uyarıları 1–366 arasında gün sayıları olarak gir.");
+            days.Add(day);
+        }
+        if (days.Count > 10) throw new ArgumentException("En fazla 10 ön uyarı seç.");
+        return string.Join(",", days);
+    }
 
     public static HashSet<DateTime> ParseExceptions(string value)
     {

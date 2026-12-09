@@ -18,17 +18,21 @@ namespace Relios.App;
 /// <summary>Real sound controls and alarm requests with an injected, silent recording player.</summary>
 internal static class SoundSmokeTests
 {
-    internal static void Run(Action<string, bool> check, string dataDirectory, string reportDirectory)
+    internal static void Run(Action<string, bool> check, string dataDirectory, string reportDirectory,Action<string> log)
     {
         string folder = Path.Combine(dataDirectory, "sounds-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         VerifyEmbeddedCatalog(check, folder);
         using var store = new Store(Path.Combine(folder, "sounds.db"));
         store.SetSettings(new Dictionary<string, string> { ["auto_backup"] = "0", ["topmost"] = "0" });
-        var startupBefore = ReadStartupValue();
+        StartupValue? startupBefore=null;
+        try{startupBefore=ReadStartupValue();}
+        catch(System.Security.SecurityException){log("SKIP Windows startup registry comparison: read access denied by the OS.");}
+        catch(UnauthorizedAccessException){log("SKIP Windows startup registry comparison: read access denied by the OS.");}
         InspectSettings(check, store, reportDirectory);
         InspectAlarmRequests(check, store);
-        check("Sound settings tests preserve the Windows startup entry", ReadStartupValue() == startupBefore);
+        InspectTestAlarmReopen(check, store);
+        if(startupBefore!=null)check("Sound settings tests preserve the Windows startup entry", ReadStartupValue() == startupBefore);
         check("Sound controls leave reminder data and database integrity unchanged",
             store.Load().Count == 0 && store.Snapshot().Pending.Count == 0 && store.History().Count == 0 && store.CheckIntegrity() == "ok");
     }
@@ -167,6 +171,7 @@ internal static class SoundSmokeTests
             alarm.Update(new List<PendingAlarm> { pending }); alarm.UpdateLayout(); Pump();
             check("Actual alarm window requests the configured tone at forty percent gain",
                 alarm.IsVisible && recording.Requests.Count == 1 && recording.Requests[0] == new PlaybackRequest(AlarmSound.EnsureAvailable(App.DataFolder, tone), 0.4));
+            Click(alarm.more); Pump();
             Click(Descendants<Button>(alarm).Single(x => Equals(x.Content, "Sesi sustur"))); Pump();
             int requests = recording.Requests.Count;
             alarm.Update(new List<PendingAlarm> { pending }); Pump();
@@ -200,6 +205,32 @@ internal static class SoundSmokeTests
                 alarm.IsVisible && message.IsVisible && !string.IsNullOrWhiteSpace(message.Text) && failed.Requests.Count == 1 && !failed.Last.Active);
         }
         finally { alarm.CloseForExit(); }
+    }
+
+    private static void InspectTestAlarmReopen(Action<string, bool> check, Store store)
+    {
+        store.SetSettings(new Dictionary<string,string> { ["sound_enabled"]="1", ["volume"]="36", ["quiet_enabled"]="0" });
+        var recording = new PlaybackRecorder();
+        var main = new MainWindow(store, enableServices: false);
+        try
+        {
+            Show(main);
+            var command = Descendants<Button>(main).Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Test alarmı");
+            main.OpenTestAlarm(recording.Create); Pump();
+            var demo = Application.Current.Windows.OfType<AlarmWindow>().Single(w => w.IsVisible && w.headline.Text == "Test alarmı");
+            var expected = new PlaybackRequest(AlarmSound.EnsureAvailable(App.DataFolder, store.Setting("alarm_sound", AlarmTones.DefaultId)), 0.36);
+            Click(demo.dismiss); Pump();
+            check("Dismissed test alarm stops playback after one audition", !demo.IsVisible && !recording.Last.Active && recording.Requests.SequenceEqual(new[]{expected}));
+            Click(command); Pump();
+            check("Test alarm button replays the configured sound exactly once after dismissal", demo.IsVisible && recording.Requests.SequenceEqual(new[]{expected,expected}));
+            Click(command); Pump();
+            check("Bringing an already visible test alarm forward does not duplicate playback", recording.Requests.Count == 2);
+            Click(demo.dismiss); Pump();
+            store.SetSettings(new Dictionary<string,string> { ["sound_enabled"]="0" });
+            Click(command); Pump();
+            check("Reopening the test alarm respects the user's disabled sound", demo.IsVisible && recording.Requests.Count == 2);
+        }
+        finally { main.CloseForSmoke(); }
     }
 
     private static bool UnchangedSettings(Store store, Dictionary<string, string> expected) => expected.All(x => store.Setting(x.Key, Preferences.Defaults[x.Key]) == x.Value);

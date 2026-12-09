@@ -34,12 +34,50 @@ public sealed record ImportResult(int Added, int IdenticalSkipped, int Conflicts
 public sealed partial class Store
 {
     public sealed record ExportFile(int Format, List<Reminder> Reminders);
+    internal const int MaxJsonBytes = 128 * 1024 * 1024;
+    internal const int MaxJsonRecords = 10000;
+    private const string JsonLimitMessage = "JSON aktarım sınırı 128 MiB ve 10.000 hatırlatmadır. Daha büyük arşivler için tam veritabanı yedeğini kullan.";
 
     public string ExportJson()
     {
-        List<Reminder> records;
-        lock (gate) records = ReadReminders().Where(r => !r.Deleted && r.State != ReminderState.Completed).ToList();
-        return JsonSerializer.Serialize(new ExportFile(2, records), new JsonSerializerOptions { WriteIndented = true });
+        using var stream = new MemoryStream();
+        WriteJson(stream);
+        return Encoding.UTF8.GetString(stream.GetBuffer(),0,checked((int)stream.Length));
+    }
+
+    public void WriteJson(Stream destination, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        using var connection = ReadOnlyConnection(file);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT "+Columns+" FROM reminders WHERE deleted=0 AND state<>2 ORDER BY id";
+        using var rows = command.ExecuteReader();
+        using var writer = new Utf8JsonWriter(destination,new JsonWriterOptions { Indented = true });
+        writer.WriteStartObject();
+        writer.WriteNumber(nameof(ExportFile.Format),3);
+        writer.WriteStartArray(nameof(ExportFile.Reminders));
+        int count = 0;
+        while (rows.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            if (++count > MaxJsonRecords) throw new ArgumentException(JsonLimitMessage);
+            JsonSerializer.Serialize(writer,ReadReminder(rows) with { LinkedNote = null });
+            if (writer.BytesCommitted + writer.BytesPending > MaxJsonBytes) throw new ArgumentException(JsonLimitMessage);
+        }
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+        if (writer.BytesCommitted + writer.BytesPending > MaxJsonBytes) throw new ArgumentException(JsonLimitMessage);
+        writer.Flush();
+    }
+
+    public async Task<ImportPreview> PreviewImportFileAsync(string path, CancellationToken token = default)
+    {
+        using var stream = new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,4096,FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (stream.Length > MaxJsonBytes) throw new ArgumentException(JsonLimitMessage);
+        using var reader = new StreamReader(stream,Encoding.UTF8,true);
+        string json = await reader.ReadToEndAsync(token).ConfigureAwait(false);
+        return await Task.Run(() => PreviewImport(json),token).ConfigureAwait(false);
     }
 
     public ImportPreview PreviewImport(string text)
@@ -87,19 +125,18 @@ public sealed partial class Store
 
     private static IReadOnlyList<Reminder> ParseImport(string text)
     {
-        if (text is null || text.Length > 128 * 1024 * 1024)
-            throw new ArgumentException("Aktarım dosyası çok büyük veya geçersiz.");
+        if (text is null || text.Length > MaxJsonBytes) throw new ArgumentException(JsonLimitMessage);
         ExportFile data;
         try { data = JsonSerializer.Deserialize<ExportFile>(text) ?? throw new ArgumentException("Geçersiz aktarım dosyası."); }
         catch (JsonException) { throw new ArgumentException("Aktarım dosyası okunamadı. Geçerli bir Relios JSON dosyası seç."); }
-        if (data.Format is not (1 or 2) || data.Reminders is null || data.Reminders.Count > 10000)
-            throw new ArgumentException("Desteklenmeyen aktarım biçimi veya çok fazla kayıt.");
+        if (data.Format is not (1 or 2 or 3) || data.Reminders is null) throw new ArgumentException("Desteklenmeyen aktarım biçimi.");
+        if (data.Reminders.Count > MaxJsonRecords) throw new ArgumentException(JsonLimitMessage);
         var result = new List<Reminder>(data.Reminders.Count);
         foreach (var item in data.Reminders)
         {
             if (item is null || item.Title is null || item.Notes is null || item.Category is null || item.Priority is null || item.Exceptions is null)
                 throw new ArgumentException("Eksik hatırlatma bilgisi.");
-            var record = item with { Id = 0, Deleted = false, State = ReminderState.Paused, Scheduled = true, SnoozeUntil = null };
+            var record = item with { Id = 0, LinkedNote = null, Deleted = false, State = ReminderState.Paused, Scheduled = true, SnoozeUntil = null };
             Schedule.Validate(record);
             // The database stores wall-clock values to whole seconds. Classify the exact
             // representation that will be saved, including imports from external JSON tools.
@@ -117,7 +154,7 @@ public sealed partial class Store
     // advanced is still the same imported definition. Text differences are kept exact.
     private static Reminder Definition(Reminder r) => r with
     {
-        Id = 0, Due = r.Anchor, SnoozeUntil = null, Scheduled = true,
+        Id = 0, LinkedNote = null, Due = r.Anchor, SnoozeUntil = null, Scheduled = true,
         State = ReminderState.Paused, Deleted = false, EndDate = r.EndDate?.Date
     };
 
@@ -175,7 +212,7 @@ public sealed partial class Store
         try
         {
             using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-            { DataSource = file, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 3 }.ToString()))
+            { DataSource = DatabaseFileName(file), Vfs=FileVfs, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 3 }.ToString()))
             {
                 connection.Open();
                 using var command = connection.CreateCommand();

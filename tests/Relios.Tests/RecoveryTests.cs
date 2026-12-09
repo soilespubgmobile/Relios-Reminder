@@ -21,7 +21,7 @@ internal static class RecoveryTests
             string original = Digest(active), incoming = Digest(source);
             using var prepared = Recovery.Prepare(source, active, Now, TimeZoneInfo.Utc);
             Assert(prepared.Preview.ReminderCount == 2 && prepared.Preview.NoteCount == 3, "complete counts");
-            Assert(prepared.Preview.PendingAlarmCount == 1 && prepared.Preview.OverdueReminderCount == 1, "late and pending summary");
+            Assert(prepared.Preview.PendingAlarmCount == 1 && prepared.Preview.OverdueReminderCount == 2, "late schedule and queued alarm both counted");
             Assert(prepared.Preview.ArchivedNoteCount == 1 && prepared.Preview.TrashedNoteCount == 1, "archive/trash summary");
             Assert(Digest(active) == original && Digest(source) == incoming, "preview changes neither original file");
             using (var changedSource = new Store(source))
@@ -42,6 +42,65 @@ internal static class RecoveryTests
             using var previous = new Store(result.PreviousBackupPath);
             Assert(previous.Load().First().Title == "Current" && previous.Ready(Now).Count == 1, "complete previous state preserved");
             Assert(!File.Exists(active + ".restore-pending.json"), "successful restore marker cleaned");
+        });
+
+        check("Restore preview counts expired snoozes and scheduled alarms once per active reminder", () =>
+        {
+            var folder = Folder();
+            string source = Path.Combine(folder, "alerts.db"), active = Path.Combine(folder, "active.db");
+            using (var s = new Store(source))
+            {
+                var previous = When.AddDays(-2);
+                Reminder R(string name) => new() { Title = name, Anchor = previous, Due = previous };
+                var expired = s.Save(R("Expired"));
+                var later = s.Save(R("Future snooze"));
+                var both = s.Save(R("Two due occurrences") with { Repeat = RepeatKind.Daily });
+                var paused = s.Save(R("Paused"));
+                var deleted = s.Save(R("Deleted"));
+                var past = Now.AddDays(-2);
+                s.GenerateDue(past, TimeZoneInfo.Utc);
+                foreach (var alarm in s.Ready(past))
+                    s.Act(alarm.Id, AlarmAction.Snooze, past, alarm.ReminderId == later ? Now.AddDays(1) : Now);
+                s.ChangeState(paused, ReminderState.Paused);
+                s.ChangeState(deleted, ReminderState.Active, deleted: true);
+                Assert(s.Get(expired)!.Scheduled == false && s.Get(both)!.Scheduled, "fixture has queued and scheduled due times");
+            }
+            using var p = Recovery.Prepare(source,active,Now,TimeZoneInfo.Utc);
+            Assert(p.Preview.PendingAlarmCount == 5 && p.Preview.OverdueReminderCount == 2, "future, inactive and duplicate occurrences excluded");
+        });
+
+        check("A restored category skips its break while reminders await manual activation across restarts", () =>
+        {
+            var folder = Folder();
+            string source = Path.Combine(folder, "break.db"), active = Path.Combine(folder, "active.db");
+            var first = When.AddDays(1);
+            var end = When.AddDays(4).Date;
+            long weekly, manual, relative, once;
+            using (var s = new Store(source))
+            {
+                var r = new Reminder { Title = "Weekly", Anchor = first, Due = first, Repeat = RepeatKind.Weekly };
+                weekly = s.Save(r);
+                manual = s.Save(r with { Title = "Already paused", State = ReminderState.Paused });
+                relative = s.Save(r with { Title = "Relative", Anchor = When, Due = When, AfterCompletion = true });
+                once = s.Save(r with { Title = "Once", Repeat = RepeatKind.Once });
+                s.GenerateDue(Now,TimeZoneInfo.Utc);
+                s.Act(s.Ready(Now).Single().Id,AlarmAction.Snooze,Now,Now.AddDays(2));
+                s.PauseCategory(r.Category,end,Now.AddHours(1),TimeZoneInfo.Utc);
+            }
+            using (new Store(active)) { }
+            using (var p = Recovery.Prepare(source,active,Now.AddDays(2),TimeZoneInfo.Utc)) Recovery.Apply(p,active);
+            var resume = new DateTimeOffset(end.AddHours(10),TimeSpan.Zero);
+            using (var s = new Store(active))
+            {
+                s.GenerateDue(resume,TimeZoneInfo.Utc);
+                Assert(s.Ready(resume).Count == 0 && s.Get(relative)!.State == ReminderState.Paused, "cleanup cannot activate restored relative alarms");
+                Assert(s.Get(manual)!.Due == first && s.Get(manual)!.State == ReminderState.Paused, "already individually paused reminder retained");
+            }
+            using var reopened = new Store(active);
+            foreach (var id in new[]{weekly,relative,once}) reopened.ChangeState(id,ReminderState.Active);
+            reopened.GenerateDue(resume,TimeZoneInfo.Utc);
+            Assert(reopened.Ready(resume).Single().ReminderId == once, "only the missed one-off returns");
+            Assert(reopened.Get(weekly)!.Due == first.AddDays(7) && reopened.Get(relative)!.Due == end.AddDays(7).Add(When.TimeOfDay), "both recurring schedules continue in phase");
         });
 
         check("Restored pending alarms stay inactive until explicit reminder resume", () =>

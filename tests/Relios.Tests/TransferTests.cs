@@ -15,6 +15,49 @@ internal static class TransferTests
             using var store = new Store(Path.Combine(folder, "data.db")); test(store, folder);
         }
 
+        check("Exported Turkish JSON over 32 MiB imports with all definitions intact", () => WithStore((store, folder) =>
+        {
+            string notes = new('ş',12000);
+            for (int i=0; i<480; i++) store.Save(R("İş "+i) with { Notes=notes });
+            string path = Path.Combine(folder,"aktarim.json");
+            using (var output=File.Create(path)) store.WriteJson(output);
+            Assert(new FileInfo(path).Length > 32L*1024*1024,"fixture exceeds the former file-picker limit");
+            using var target = new Store(Path.Combine(folder,"target.db"));
+            var preview = target.PreviewImportFileAsync(path).GetAwaiter().GetResult();
+            Assert(target.ApplyImport(preview,false).Added==480,"all definitions imported");
+            var rows=target.Load();
+            Assert(rows.Count==480 && rows.All(r=>r.Notes==notes && r.State==ReminderState.Paused) &&
+                rows.Select(r=>r.Title).SequenceEqual(store.Load().Select(r=>r.Title)), "exact Turkish text, titles and order preserved");
+        }));
+        check("JSON file import rejects an oversized file before reading it", () => WithStore((store, folder) =>
+        {
+            var file=Path.Combine(folder,"over-limit.json");
+            using(var output=File.Create(file)) output.SetLength(Store.MaxJsonBytes+1L);
+            Reject<ArgumentException>(()=>store.PreviewImportFileAsync(file).GetAwaiter().GetResult());
+            Assert(store.Load().Count==0,"no partial import");
+        }));
+        check("JSON export enforces the same record and byte limits as file import", () => WithStore((store, _) =>
+        {
+            long template = store.Save(R("Sınır testi"));
+            using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+                { DataSource=store.DatabasePath, Pooling=false }.ToString());
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = """
+                WITH RECURSIVE ids(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM ids WHERE n < $copies)
+                INSERT INTO reminders(title,notes,category,priority,anchor,due,repeat,interval,sound,state)
+                SELECT r.title,r.notes,r.category,r.priority,r.anchor,r.due,r.repeat,r.interval,r.sound,r.state
+                FROM reminders r CROSS JOIN ids WHERE r.id=$id
+                """;
+            cmd.Parameters.AddWithValue("$copies",Store.MaxJsonRecords);
+            cmd.Parameters.AddWithValue("$id",template);
+            cmd.ExecuteNonQuery();
+            Reject<ArgumentException>(()=>store.WriteJson(Stream.Null));
+            cmd.CommandText = "DELETE FROM reminders WHERE id>2000; UPDATE reminders SET notes=$notes";
+            cmd.Parameters.AddWithValue("$notes",new string('ş',12000));
+            cmd.ExecuteNonQuery();
+            Reject<ArgumentException>(()=>store.WriteJson(Stream.Null));
+        }));
         check("Import preview distinguishes new, exact and differing-content records without writes", () => WithStore((store, _) =>
         {
             var original = R(); long id = store.Save(original);
