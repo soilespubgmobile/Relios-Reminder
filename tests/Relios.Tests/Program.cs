@@ -162,7 +162,7 @@ string LegacyDatabase(int version)
         PRAGMA user_version=1;
         """;
     command.ExecuteNonQuery();
-    if(version==2)
+    if(version>=2)
     {
         command.CommandText="""
             ALTER TABLE reminders ADD COLUMN scheduled INTEGER NOT NULL DEFAULT 1;
@@ -175,6 +175,37 @@ string LegacyDatabase(int version)
             UPDATE reminders SET snooze=NULL,due='2026-12-08T09:00:00';
             INSERT INTO pending VALUES(42,1,'2026-12-07T09:00:00','2026-12-07T09:15:00.0000000Z',1);
             PRAGMA user_version=2;
+            """;
+        command.ExecuteNonQuery();
+    }
+    if(version>=3)
+    {
+        command.CommandText="""
+            ALTER TABLE reminders ADD COLUMN exceptions TEXT NOT NULL DEFAULT '';
+            ALTER TABLE pending ADD COLUMN shown_at TEXT;
+            CREATE TABLE notes(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT NOT NULL,content TEXT NOT NULL,search_text TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>=1),pinned INTEGER NOT NULL DEFAULT 0,archived INTEGER NOT NULL DEFAULT 0,deleted INTEGER NOT NULL DEFAULT 0);
+            CREATE INDEX notes_view ON notes(deleted,archived,pinned,updated_at);
+            INSERT INTO notes(title,content,search_text,created_at,updated_at) VALUES('Eski not','Çığ','ÇIĞ','2026-12-07T09:00:00.0000000Z','2026-12-07T09:00:00.0000000Z');
+            PRAGMA user_version=3;
+            """;
+        command.ExecuteNonQuery();
+    }
+    if(version==4)
+    {
+        command.CommandText="""
+            ALTER TABLE reminders ADD COLUMN after_completion INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE reminders ADD COLUMN day_only INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE reminders ADD COLUMN day_alert INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE reminders ADD COLUMN lead_days TEXT NOT NULL DEFAULT '';
+            ALTER TABLE reminders ADD COLUMN linked_note INTEGER REFERENCES notes(id) ON DELETE SET NULL;
+            ALTER TABLE pending ADD COLUMN moved INTEGER NOT NULL DEFAULT 0;
+            CREATE TABLE lead_alerts(id INTEGER PRIMARY KEY AUTOINCREMENT,reminder_id INTEGER NOT NULL REFERENCES reminders(id) ON DELETE CASCADE,occurrence TEXT NOT NULL,days INTEGER NOT NULL,available_at TEXT NOT NULL,dismissed INTEGER NOT NULL DEFAULT 0,shown_at TEXT,UNIQUE(reminder_id,occurrence,days));
+            CREATE TABLE category_pauses(category TEXT PRIMARY KEY,start_day TEXT NOT NULL,resume_day TEXT NOT NULL);
+            UPDATE reminders SET linked_note=1,lead_days='1,7';
+            UPDATE pending SET moved=1,shown_at='2026-12-07T09:16:00.0000000Z';
+            INSERT INTO category_pauses VALUES('Kişisel','2026-12-07T00:00:00','2026-12-10T00:00:00');
+            INSERT INTO lead_alerts(reminder_id,occurrence,days,available_at,dismissed) VALUES(1,'2026-12-08T09:00:00',1,'2026-12-07T09:00:00.0000000Z',1);
+            PRAGMA user_version=4;
             """;
         command.ExecuteNonQuery();
     }
@@ -205,6 +236,257 @@ Check("Rejected future schema does not change the original database bytes",()=>{
     Eq(Convert.ToHexString(before),Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))));
 });
 
+Check("0.5 schema upgrade preserves dates, snooze identity, notes, preferences and history",()=>{
+    var path=LegacyDatabase(3);
+    using var s=new Store(path);
+    Eq(t.AddDays(1),s.Get(1)!.Due);Eq(t,s.Get(1)!.Anchor);Eq(false,s.Get(1)!.AfterCompletion);
+    Eq(42L,s.Ready(U(t.AddMinutes(15))).Single().Id);Eq(U(t.AddMinutes(15)),s.Snapshot().Pending.Single().AvailableAt);
+    Eq("Çığ",s.GetNote(1)!.Content);Eq("Midnight",s.Setting("theme",""));Eq(1,s.History().Count);
+    var before=Directory.GetFiles(Path.Combine(Path.GetDirectoryName(path)!,"Backups"),"Before-v4-*.db").Single();
+    using var staged=Recovery.Prepare(before,path,U(t),utc);Eq(3,staged.Preview.SourceSchemaVersion);
+});
+Check("Completion-based cycle waits; late completion and undo survive scheduler scans",()=>Db((s,f)=>{
+    var id=s.Save(R(t,RepeatKind.Daily,90) with{AfterCompletion=true});
+    s.GenerateDue(U(t.AddDays(12)),utc);Eq(false,s.Get(id)!.Scheduled);
+    var p=s.Ready(U(t.AddDays(12))).Single();s.Act(p.Id,AlarmAction.Complete,U(t.AddDays(12)),zone:utc);
+    Eq(t.AddDays(102),s.Get(id)!.Due);s.GenerateDue(U(t.AddDays(13)),utc);s.UndoCompletion();
+    Eq(false,s.Get(id)!.Scheduled);Eq(p,s.Ready(U(t.AddDays(13))).Single());
+    using var reopened=new Store(f);Eq(p,reopened.Ready(U(t.AddDays(13))).Single());
+}));
+Check("Completion undo refuses a stale edit",()=>Db((s,_)=>{
+    var id=s.Save(R(t,RepeatKind.Daily));s.Finish(id,false,U(t),utc);
+    s.Save(s.Get(id)! with{Title="Yeni başlık"});Throws<InvalidOperationException>(s.UndoCompletion);Eq("Yeni başlık",s.Get(id)!.Title);
+}));
+Check("Moved occurrence works across the following repeat and is not delivered twice",()=>Db((s,_)=>{
+    var id=s.Save(R(t,RepeatKind.Weekly));s.MoveOccurrence(s.Get(id)!,t.AddDays(9),U(t.AddDays(-3)),utc);
+    s.GenerateDue(U(t),utc);Eq(0,s.Ready(U(t)).Count);
+    s.GenerateDue(U(t.AddDays(7)),utc);var ordinary=s.Ready(U(t.AddDays(7))).Single();Eq(false,ordinary.Moved);
+    s.Act(ordinary.Id,AlarmAction.Complete,U(t.AddDays(7)),zone:utc);
+    var moved=s.Ready(U(t.AddDays(9))).Single();Eq(true,moved.Moved);Eq(t,moved.ScheduledWall);
+    s.Act(moved.Id,AlarmAction.Complete,U(t.AddDays(9)),zone:utc);Eq(t.AddDays(14),s.Get(id)!.Due);
+}));
+Check("Multiple advance warnings close independently and a completed job cancels remaining warnings",()=>Db((s,f)=>{
+    var id=s.Save(R(t) with{LeadDays="1,7,30"});
+    foreach(var day in new[]{30,7})
+    {
+        var at=U(t.AddDays(-day));s.GenerateDue(at,utc);
+        var alert=s.Ready(at).Single();Eq(day,alert.LeadDays);s.Act(alert.Id,AlarmAction.Complete,at);
+        using var reopen=new Store(f);reopen.GenerateDue(at,utc);Eq(0,reopen.Ready(at).Count);
+    }
+    s.Finish(id,false,U(t.AddDays(-5)),utc);s.GenerateDue(U(t.AddDays(-1)),utc);Eq(0,s.Ready(U(t)).Count);
+    s.UndoCompletion();s.GenerateDue(U(t.AddDays(-1)),utc);Eq(1,s.Ready(U(t.AddDays(-1))).Single().LeadDays);
+}));
+Check("Date-only tasks stay visible without an alarm; opted-in evening fires once",()=>Db((s,_)=>{
+    var a=s.Save(R(t.Date) with{DayOnly=true});var b=s.Save(R(t.Date.AddHours(18)) with{DayOnly=true,DayAlert=true});
+    s.GenerateDue(U(t),utc);Eq(0,s.Ready(U(t)).Count);Eq(a,s.Snapshot().Pending.Single().ReminderId);
+    s.GenerateDue(U(t.Date.AddHours(18)),utc);Eq(b,s.Ready(U(t.Date.AddHours(18))).Single().ReminderId);
+    s.Finish(a,false,U(t),utc);Eq(ReminderState.Completed,s.Get(a)!.State);
+}));
+Check("Category pause survives restart; missed one-offs return and calendar repeats resume in phase",()=>Db((s,f)=>{
+    var single=s.Save(R(t));var weekly=s.Save(R(t,RepeatKind.Weekly));var other=s.Save(R(t) with{Category="Ev"});
+    s.PauseCategory("Kişisel",t.Date.AddDays(9),U(t.AddDays(-1)),utc);
+    using var reopen=new Store(f);reopen.GenerateDue(U(t),utc);Eq(other,reopen.Ready(U(t)).Single().ReminderId);
+    reopen.Act(reopen.Ready(U(t)).Single().Id,AlarmAction.Complete,U(t));
+    reopen.GenerateDue(U(t.AddDays(9)),utc);Eq(single,reopen.Ready(U(t.AddDays(9))).Single().ReminderId);
+    Eq(t.AddDays(14),reopen.Get(weekly)!.Due);Eq(0,reopen.CategoryPauses().Count);
+}));
+Check("Linked note updates, retirement and permanent deletion leave the reminder intact",()=>Db((s,_)=>{
+    var n=s.SaveNote(new Note{Title="Servis",Content="Eski"});var id=s.Save(R(t) with{LinkedNote=n.Id});
+    n=s.SaveNote(n with{Content="Yeni"});Eq("Yeni",s.GetNote(s.Get(id)!.LinkedNote!.Value)!.Content);
+    n=s.SaveNote(n with{Deleted=true});s.DeleteNote(n);Eq<long?>(null,s.Get(id)!.LinkedNote);Eq(t,s.Get(id)!.Due);
+}));
+Check("Agenda describes recurrence, moved dates, lead times and linked note in Turkish",()=>Db((s,_)=>{
+    var n=s.SaveNote(new Note{Title="Servis defteri"});var id=s.Save(R(t,RepeatKind.Weekly) with{LeadDays="1,7",LinkedNote=n.Id});
+    s.MoveOccurrence(s.Get(id)!,t.AddDays(-1),U(t.AddDays(-2)),utc);
+    var text=s.AgendaText();foreach(var token in new[]{"Türkçe hatırlatma","Her hafta","Taşındı","06.12.2026","07.12.2026","1,7","Servis defteri"})Eq(true,text.Contains(token));
+}));
+Check("Cold rescue preserves damaged files and restores all new features in another folder",()=>Db((s,_)=>{
+    var folder=Path.Combine(temp,Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
+    var corrupt=Path.Combine(folder,"reminders.db");File.WriteAllText(corrupt,"bozuk dosya");File.WriteAllText(corrupt+"-wal","eski wal");
+    var n=s.SaveNote(new Note{Title="Bağlı not"});var id=s.Save(R(t,RepeatKind.Weekly) with{DayOnly=true,DayAlert=true,AfterCompletion=true,LeadDays="1,7",LinkedNote=n.Id});
+    s.MoveOccurrence(s.Get(id)!,t.AddDays(2),U(t.AddDays(-3)),utc);s.PauseCategory("Başka",t.AddDays(1),U(t),utc);
+    var source=Path.Combine(folder,"tam.db");s.Backup(source);
+    var target=Recovery.RescueTarget(folder);using var prepared=Recovery.Prepare(source,target,U(t),utc);Recovery.ActivateRescue(prepared);
+    Eq(target,Recovery.ActiveDatabase(folder));Eq("bozuk dosya",File.ReadAllText(corrupt));Eq("eski wal",File.ReadAllText(corrupt+"-wal"));
+    using var rec=new Store(target);var r=rec.Get(id)!;Eq(ReminderState.Paused,r.State);Eq(true,r.DayOnly&&r.DayAlert&&r.AfterCompletion);
+    Eq("1,7",r.LeadDays);Eq(n.Title,rec.GetNote(r.LinkedNote!.Value)!.Title);Eq(true,rec.Snapshot().Pending.Single().Moved);
+    Eq("Başka",rec.CategoryPauses().Single().Category);
+}));
+Check("Snoozed occurrence is delivered once across process-equivalent database reopen",()=>Db((s,f)=>{
+    var id=s.Save(R(t));s.GenerateDue(U(t),utc);var p=s.Ready(U(t)).Single();
+    s.Act(p.Id,AlarmAction.Snooze,U(t),U(t.AddMinutes(5)));
+    using var reopened=new Store(f);reopened.GenerateDue(U(t.AddMinutes(4)),utc);Eq(0,reopened.Ready(U(t.AddMinutes(4))).Count);
+    reopened.GenerateDue(U(t.AddMinutes(5)),utc);Eq(p.Id,reopened.Ready(U(t.AddMinutes(5))).Single().Id);
+    reopened.Act(p.Id,AlarmAction.Complete,U(t.AddMinutes(5)));reopened.GenerateDue(U(t.AddHours(1)),utc);Eq(0,reopened.Ready(U(t.AddHours(1))).Count);
+}));
+
+Check("Deep portable data paths support database, full backup and startup rescue",()=>{
+    string deep=Path.Combine(temp,new string('a',78),new string('b',78),new string('c',78));
+    Directory.CreateDirectory(deep);
+    string backup=Path.Combine(deep,"yedek.db");
+    using(var store=new Store(Path.Combine(deep,"reminders.db"))){store.Save(R(t));store.Backup(backup);}
+    var target=Recovery.RescueTarget(deep);
+    using var preview=Recovery.Prepare(backup,target,U(t),utc);
+    Recovery.ActivateRescue(preview);
+    using var restored=new Store(Recovery.ActiveDatabase(deep));Eq(t,restored.Get(1)!.Due);
+});
+Check("0.6.0 migration preserves original schema backup, reminder fields, old pause, pending ID and audit data",()=>{
+    var path=LegacyDatabase(4);
+    using var store=new Store(path);
+    Eq(t.AddDays(1),store.Get(1)!.Due);Eq("1,7",store.Get(1)!.LeadDays);Eq(1L,store.Get(1)!.LinkedNote);
+    Eq("Çığ",store.GetNote(1)!.Content);Eq("Midnight",store.Setting("theme",""));Eq(1,store.History().Count);
+    Eq<DateTimeOffset?>(null,store.CategoryPauses().Single().StartedAt);
+    var p=store.Snapshot().Pending.Single();Eq(42L,p.Id);Eq(true,p.Moved&&p.Snoozed);Eq(U(t.AddMinutes(15)),p.AvailableAt);
+    var old=Directory.GetFiles(Path.Combine(Path.GetDirectoryName(path)!,"Backups"),"Before-v5-*.db").Single();
+    using(var c=FixtureConnection(old))
+    {
+        c.Open();using var cmd=c.CreateCommand();cmd.CommandText="PRAGMA user_version";Eq(4,Convert.ToInt32(cmd.ExecuteScalar()));
+        cmd.CommandText="SELECT dismissed FROM lead_alerts WHERE reminder_id=1";Eq(1,Convert.ToInt32(cmd.ExecuteScalar()));
+    }
+    using var preview=Recovery.Prepare(old,path,U(t),utc);Eq(4,preview.Preview.SourceSchemaVersion);
+    store.GenerateDue(U(t.AddDays(3)),utc);
+    Eq(true,store.Ready(U(t.AddDays(3))).Any(x=>x.Id==42));Eq("ok",store.CheckIntegrity());
+});
+Check("Pausing a category preserves an earlier same-day alarm after extending and reopening",()=>Db((s,f)=>{
+    var id=s.Save(R(t,RepeatKind.Weekly));
+    s.GenerateDue(U(t),utc);var morning=s.Ready(U(t)).Single();s.RecordShown([morning],U(t));
+    var start=U(t.AddHours(5)).AddMilliseconds(123);
+    s.PauseCategory("Kişisel",t.Date.AddDays(2),start,utc);
+    s.PauseCategory("Kişisel",t.Date.AddDays(3),U(t.AddDays(1)),utc);
+    using var reopened=new Store(f);Eq<DateTimeOffset?>(start,reopened.CategoryPauses().Single().StartedAt);
+    Eq(0,reopened.Ready(U(t.AddDays(1))).Count);
+    reopened.GenerateDue(U(t.AddDays(3)),utc);Eq(morning,reopened.Ready(U(t.AddDays(3))).Single());
+    Eq(0,reopened.RecordShown([morning],U(t.AddDays(3))));Eq(t.AddDays(7),reopened.Get(id)!.Due);
+}));
+Check("Pause preserves snoozes due before its start and skips only recurring alerts due within the pause",()=>Db((s,_)=>{
+    var earlier=s.Save(R(t,RepeatKind.Weekly));var later=s.Save(R(t,RepeatKind.Weekly));
+    s.GenerateDue(U(t),utc);
+    foreach(var p in s.Ready(U(t)))s.Act(p.Id,AlarmAction.Snooze,U(t),p.ReminderId==earlier?U(t.AddHours(1)):U(t.AddHours(6)));
+    s.PauseCategory("Kişisel",t.Date.AddDays(1),U(t.AddHours(5)),utc);s.GenerateDue(U(t.AddDays(1)),utc);
+    Eq(earlier,s.Ready(U(t.AddDays(1))).Single().ReminderId);Eq(t.AddDays(7),s.Get(later)!.Due);
+}));
+Check("Moving the displayed occurrence twice keeps its identity and the following weekly date",()=>Db((s,f)=>{
+    var id=s.Save(R(t,RepeatKind.Weekly));s.MoveOccurrence(s.Get(id)!,t.AddDays(-1),U(t.AddDays(-4)),utc);
+    using var reopen=new Store(f);
+    var before=reopen.Snapshot().Pending.Single();var week2=reopen.Get(id)!.Due;
+    var target=OccurrenceTarget.First(reopen.Get(id)!,[before],utc)!;Eq(before.Id,target.PendingId);
+    reopen.MoveOccurrence(reopen.Get(id)!,t.AddDays(1),U(t.AddDays(-4)),utc,target);
+    var after=reopen.Snapshot().Pending.Single();Eq(before.Id,after.Id);Eq(t,after.ScheduledWall);Eq(U(t.AddDays(1)),after.AvailableAt);Eq(week2,reopen.Get(id)!.Due);
+    Throws<InvalidOperationException>(()=>reopen.MoveOccurrence(reopen.Get(id)!,t.AddDays(2),U(t.AddDays(-4)),utc,target));
+    reopen.GenerateDue(U(t.AddDays(7)),utc);Eq(2,reopen.Ready(U(t.AddDays(7))).Count);
+}));
+Check("One-off moved twice remains movable when there is no further scheduled date",()=>Db((s,_)=>{
+    var id=s.Save(R(t));s.MoveOccurrence(s.Get(id)!,t.AddDays(1),U(t.AddDays(-1)),utc);
+    s.MoveOccurrence(s.Get(id)!,t.AddDays(2),U(t.AddDays(-1)),utc);
+    Eq(false,s.Get(id)!.Scheduled);Eq(0,s.Ready(U(t.AddDays(1))).Count);Eq(id,s.Ready(U(t.AddDays(2))).Single().ReminderId);
+}));
+Check("Dismissed moved reminder lead never regenerates when its main alarm is snoozed across restart",()=>Db((s,f)=>{
+    var id=s.Save(R(t) with{LeadDays="1"});s.MoveOccurrence(s.Get(id)!,t.AddDays(2),U(t.AddDays(-3)),utc);
+    s.GenerateDue(U(t.AddDays(1)),utc);var lead=s.Ready(U(t.AddDays(1))).Single();Eq(1,lead.LeadDays);
+    s.Act(lead.Id,AlarmAction.Complete,U(t.AddDays(1)));s.GenerateDue(U(t.AddDays(2)),utc);
+    var main=s.Ready(U(t.AddDays(2))).Single();s.Act(main.Id,AlarmAction.Snooze,U(t.AddDays(2)),U(t.AddDays(5)));
+    using var reopened=new Store(f);reopened.GenerateDue(U(t.AddDays(4)),utc);Eq(0,reopened.Ready(U(t.AddDays(4))).Count);
+    reopened.GenerateDue(U(t.AddDays(5)),utc);Eq(main.Id,reopened.Ready(U(t.AddDays(5))).Single().Id);
+}));
+Check("Yesterday and today have independent silent daily occurrences and Today finishes only today",()=>Db((s,f)=>{
+    var day=t.Date;var id=s.Save(R(day,RepeatKind.Daily) with{DayOnly=true});
+    s.GenerateDue(U(day),utc);var yesterday=s.Snapshot().Pending.Single();
+    using var reopened=new Store(f);var now=U(day.AddDays(1).AddHours(12));reopened.GenerateDue(now,utc);reopened.GenerateDue(now,utc);
+    var pending=reopened.Snapshot().Pending;Eq(2,pending.Count);Eq(0,reopened.Ready(now).Count);
+    var today=OccurrenceTarget.First(reopened.Get(id)!,pending,utc,day.AddDays(1))!;Eq(U(day.AddDays(1)),today.At);
+    reopened.Finish(id,false,now,utc,today);Eq(yesterday,reopened.Snapshot().Pending.Single());
+    Eq<OccurrenceTarget?>(null,OccurrenceTarget.First(reopened.Get(id)!,reopened.Snapshot().Pending,utc,day.AddDays(1)));
+    reopened.UndoCompletion();Eq(2,reopened.Snapshot().Pending.Count);
+}));
+Check("Silent daily catch-up honors exceptions and does not replay every missed day",()=>Db((s,_)=>{
+    var day=t.Date;
+    var active=s.Save(R(day,RepeatKind.Daily) with{DayOnly=true});
+    var excepted=s.Save(R(day,RepeatKind.Daily) with{DayOnly=true,Exceptions=Schedule.FormatExceptions([day.AddDays(10)])});
+    s.GenerateDue(U(day.AddDays(10)),utc);var pending=s.Snapshot().Pending;
+    Eq(2,pending.Count(p=>p.ReminderId==active));Eq(1,pending.Count(p=>p.ReminderId==excepted));
+    Eq(0,s.Ready(U(day.AddDays(10))).Count);
+}));
+Check("A stale warning card cannot dismiss a newer snooze of that same warning", () => Db((s, _) =>
+{
+    s.Save(R(t.AddDays(1)) with { LeadDays = "1" });
+    s.GenerateDue(U(t), utc);
+    var displayed = s.Ready(U(t)).Single();
+    var later = U(t.AddHours(2));
+    s.Act(displayed.Id, AlarmAction.Snooze, U(t), later, expected: displayed);
+    Throws<InvalidOperationException>(() => s.Act(displayed.Id, AlarmAction.Complete, U(t), expected: displayed));
+    Throws<InvalidOperationException>(() => s.Act(displayed.Id, AlarmAction.Complete, later, expected: displayed));
+    var current = s.Ready(later).Single();
+    Eq(later, current.AvailableAt);
+    s.Act(current.Id, AlarmAction.Complete, later, expected: current);
+    Eq(0, s.Ready(later).Count);
+}));
+foreach (bool snooze in new[] { false, true })
+{
+    Check($"Undo leaves the next week's {(snooze ? "snoozed" : "dismissed")} warning intact across restart", () => Db((s, file) =>
+    {
+        s.Save(R(t, RepeatKind.Weekly) with { LeadDays = "1" });
+        s.GenerateDue(U(t), utc);
+        var warningTime = U(t.AddDays(6));
+        var previous = s.Ready(warningTime.AddMinutes(-2)).Single();
+        s.Act(previous.Id, AlarmAction.Complete, warningTime.AddMinutes(-2), zone: utc);
+        s.GenerateDue(warningTime, utc);
+        var warning = s.Ready(warningTime).Single();
+        Eq(1, warning.LeadDays);
+        var later = warningTime.AddHours(4);
+        s.Act(warning.Id, snooze ? AlarmAction.Snooze : AlarmAction.Complete, warningTime, snooze ? later : null);
+        s.UndoCompletion();
+        using var reopened = new Store(file);
+        reopened.GenerateDue(warningTime.AddMinutes(2), utc);
+        Eq(previous, reopened.Ready(warningTime.AddMinutes(2)).Single());
+        var laterWarnings = reopened.Ready(later).Where(p => p.LeadDays > 0).ToArray();
+        Eq(snooze ? 1 : 0, laterWarnings.Length);
+        if (snooze) Eq(warning with { AvailableAt = later }, laterWarnings.Single());
+    }));
+}
+Check("Undo drops a warning for a completion-based cycle that no longer exists", () => Db((s, _) =>
+{
+    s.Save(R(t, RepeatKind.Daily) with { AfterCompletion = true, LeadDays = "1" });
+    s.GenerateDue(U(t), utc);
+    var original = s.Ready(U(t)).Single();
+    s.Act(original.Id, AlarmAction.Complete, U(t), zone: utc);
+    s.GenerateDue(U(t), utc);
+    Eq(1, s.Ready(U(t)).Single().LeadDays);
+    s.UndoCompletion();
+    Eq(original, s.Ready(U(t)).Single());
+}));
+Check("An untimed task can move to today in its local zone and stays silent after restart", () => Db((s, file) =>
+{
+    var zone = TimeZoneInfo.CreateCustomTimeZone("UTC+5", TimeSpan.FromHours(5), "UTC+5", "UTC+5");
+    var today = t.Date;
+    var now = Schedule.ToUtc(today.AddMinutes(10), zone);
+    var id = s.Save(R(today.AddDays(1)) with { DayOnly = true });
+    Throws<ArgumentException>(() => s.MoveOccurrence(s.Get(id)!, today.AddDays(-1), now, zone));
+    s.MoveOccurrence(s.Get(id)!, today, now, zone);
+    using var reopened = new Store(file);
+    reopened.GenerateDue(now, zone);
+    var queued = reopened.Snapshot().Pending.Single();
+    Eq(Schedule.ToUtc(today, zone), queued.AvailableAt);
+    Eq(0, reopened.Ready(now).Count);
+    foreach (bool dayTask in new[] { false, true })
+    {
+        var timed = reopened.Save(R(today.AddDays(1)) with { DayOnly = dayTask, DayAlert = dayTask });
+        Throws<ArgumentException>(() => reopened.MoveOccurrence(reopened.Get(timed)!, today, now, zone));
+    }
+}));
+Check("All old card actions are rejected during a category break and the alarm returns unchanged",()=>Db((s,f)=>
+{
+    s.Save(R(t));
+    s.GenerateDue(U(t),utc);
+    var card=s.Ready(U(t)).Single();
+    using var settings=new Store(f);
+    settings.PauseCategory(card.Category,t.Date.AddDays(1),U(t.AddMinutes(1)),utc);
+    foreach(var action in new[]{AlarmAction.Complete,AlarmAction.Skip,AlarmAction.Snooze})
+        Throws<InvalidOperationException>(()=>s.Act(card.Id,action,U(t.AddMinutes(2)),U(t.AddHours(1)),expected:card,requireReady:true));
+    s.GenerateDue(U(t.AddDays(1)),utc);
+    Eq(card,s.Ready(U(t.AddDays(1))).Single());
+    s.Act(card.Id,AlarmAction.Complete,U(t.AddDays(1)),expected:card,requireReady:true);
+    Eq(ReminderState.Completed,s.Get(card.ReminderId)!.State);
+}));
 NoteTests.Run(Check,temp);
 WorkerTests.Run(Check,temp);
 BackupTests.Run(Check,temp);

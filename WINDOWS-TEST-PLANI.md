@@ -1,4 +1,4 @@
-# Relios Reminder 0.5.0 — Windows doğrulama kapsamı
+# Relios Reminder 0.6.6 — Windows doğrulama kapsamı
 
 ## Otomatik ve zorunlu kapılar
 
@@ -42,7 +42,7 @@ Denetim programı kontrollü hatalar ve geçici veritabanları kullanır. Bunlar
 
 Yüksek karşıtlık için sistem renklerine geçiş kodu korunur; CI işletim sisteminin yüksek karşıtlık ayarı değiştirilmez. Bu yolun gerçek aygıtla sınandığı iddia edilmez.
 
-## 0.5.0 ses kontrolleri
+## 0.6.0 ses kontrolleri
 
 Kaynak doğrulaması 10 farklı PCM dosyasının biçimini, sürelerini, özetlerini, taşma payını, sıfır başlangıç/bitiş örneklerini ve yumuşak giriş/çıkışını inceler. Bunlar kişinin sesi nasıl algıladığının ölçümü değildir. Ses üretme betiği yalnızca Python standart kütüphanesi kullanır; uygulamanın çalışırken sentezleyiciye ihtiyacı yoktur.
 

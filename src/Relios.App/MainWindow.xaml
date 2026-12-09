@@ -99,7 +99,7 @@
               <TextBlock Text="Test alarmı" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
-          <TextBlock Text="v0.5.0  ·  Çevrimdışı" FontSize="11" Foreground="{DynamicResource Muted}" Margin="12,17,0,0"/>
+          <TextBlock Text="v0.6.6  ·  Çevrimdışı" FontSize="11" Foreground="{DynamicResource Muted}" Margin="12,17,0,0"/>
         </StackPanel>
       </Grid>
     </Border>
@@ -193,11 +193,13 @@
                   Visibility="{Binding Visibility, ElementName=Actions}">
             <WrapPanel x:Name="Actions">
               <Button x:Name="EditButton" Content="Düzenle" Click="EditClick" Style="{StaticResource Secondary}" Margin="0,0,6,5"/>
+              <Button x:Name="MoveButton" Content="Bu tarihi taşı" Click="MoveClick" Style="{StaticResource Quiet}" Margin="0,0,6,5"/>
+              <Button x:Name="LinkedButton" Content="Bağlı notu aç" Click="LinkedClick" Style="{StaticResource Quiet}" Margin="0,0,6,5"/>
               <Button x:Name="DoneButton" Content="Tamamla" Click="DoneClick" Style="{StaticResource Secondary}" Margin="0,0,6,5"/>
               <Button x:Name="PauseButton" Content="Duraklat" Click="PauseClick" Style="{StaticResource Quiet}" Margin="0,0,6,5"/>
               <Button x:Name="DuplicateButton" Content="Çoğalt" Click="DuplicateClick" Style="{StaticResource Quiet}" Margin="0,0,6,5"/>
               <Button x:Name="DeleteButton" Content="Çöp kutusuna taşı" Click="DeleteClick" Style="{StaticResource Danger}" Margin="0,0,6,5"/>
-              <Button x:Name="UndoButton" Content="Geri al" Click="UndoClick" Style="{StaticResource Quiet}" ToolTip="Son duraklatma, silme veya geri yüklemeyi geri al (Ctrl+Z)" IsEnabled="False" Margin="0,0,6,5"/>
+              <Button x:Name="UndoButton" Content="Geri al" Click="UndoClick" Style="{StaticResource Quiet}" ToolTip="Son tamamlama veya durum değişikliğini geri al (Ctrl+Z)" IsEnabled="False" Margin="0,0,6,5"/>
               <Button x:Name="RestoreButton" Content="Geri yükle" Click="RestoreClick" Style="{StaticResource Secondary}" Margin="0,0,6,5" Visibility="Collapsed"/>
               <Button x:Name="PurgeButton" Content="Kalıcı sil" Click="PurgeClick" Style="{StaticResource Danger}" Margin="0,0,6,5" Visibility="Collapsed"/>
             </WrapPanel>
