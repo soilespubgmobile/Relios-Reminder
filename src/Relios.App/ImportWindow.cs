@@ -165,6 +165,11 @@ internal sealed class ImportWindow : Window
             RepeatKind.MonthEnd => "Ay sonu", RepeatKind.MonthlyNthWeekday => "Ayın seçilen haftasında", _ => ""
         };
         text.AppendLine($"Tekrar: {repeat} · Aralık: {r.Interval}");
+        if (r.Repeat != RepeatKind.Once)
+            text.AppendLine("Tekrar başlangıcı: " + (r.AfterCompletion ? "Tamamladığım tarih" : "İlk planlanan tarih"));
+        text.AppendLine("Gün içinde yapılacak iş: " + (r.DayOnly ? "Evet" : "Hayır"));
+        if (r.DayOnly) text.AppendLine("Bitmediyse seçili saatte hatırlat: " + (r.DayAlert ? "Evet" : "Hayır"));
+        text.AppendLine("Ön uyarılar (gün önce): " + (r.LeadDays.Length == 0 ? "Yok" : r.LeadDays));
         if (r.Repeat == RepeatKind.SelectedWeekdays)
             text.AppendLine("Günler: " + string.Join(", ", Enumerable.Range(0, 7).Where(d => (r.WeekMask & (1 << d)) != 0).Select(d => Ui.Tr.DateTimeFormat.GetDayName((DayOfWeek)d))));
         if (r.EndDate is DateTime end) text.AppendLine($"Bitiş: {end:dd.MM.yyyy}");

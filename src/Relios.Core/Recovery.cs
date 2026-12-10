@@ -118,12 +118,11 @@ public static class Recovery
             // The external source is only ever opened read-only.
             Store.CopyDatabase(sourcePath, incoming, token);
             using (var staged = Open(incoming, true)) sourceVersion = ValidateDatabase(staged, token).Version;
-            if (sourceVersion < 5)
-            {
-                token.ThrowIfCancellationRequested();
-                // Migration touches only this private copy; migration backups stay in its directory.
-                using var migrated = new Store(incoming);
-            }
+            token.ThrowIfCancellationRequested();
+            int overdue;
+            // Migration and the projected category returns operate only on this private copy.
+            using (var projected = new Store(incoming))
+                overdue = projected.CountOverdueAfterBreaks(now,zone,token);
             RestorePreview preview;
             using (var staged = Open(incoming, false))
             {
@@ -131,7 +130,7 @@ public static class Recovery
                 var data = ValidateDatabase(staged, token);
                 var reminders = ReadReminders(staged, 5, token);
                 var active = reminders.Where(r => !r.Deleted && r.State == ReminderState.Active).ToList();
-                int overdue = CountOverdue(staged,active,now,zone,token);
+                // Counts of active records and pending rows describe the original, unprojected snapshot.
                 preview = new RestorePreview(Path.GetFileName(sourcePath), modified, sourceVersion,
                     data.Reminders, data.Notes, data.ArchivedNotes, data.TrashedNotes, data.Pending,
                     active.Count, overdue);
@@ -159,20 +158,6 @@ public static class Recovery
         catch { DeletePreparedDirectory(directory); throw; }
     }
 
-    private static int CountOverdue(SqliteConnection staged, List<Reminder> active, DateTimeOffset now, TimeZoneInfo zone, CancellationToken token)
-    {
-        var queued = new HashSet<long>();
-        using var command = staged.CreateCommand();
-        command.CommandText = "SELECT reminder_id,available_at FROM pending";
-        using var rows = command.ExecuteReader();
-        while (rows.Read())
-        {
-            token.ThrowIfCancellationRequested();
-            if (ReadUtc(rows.GetString(1)) <= now) queued.Add(rows.GetInt64(0));
-        }
-        return active.Count(r => queued.Contains(r.Id) ||
-            (r.SnoozeUntil is {} snooze ? snooze <= now : r.Scheduled && Schedule.ToUtc(r.Due,zone) <= now));
-    }
 
     public static RestoreResult Apply(PreparedRestore prepared, string activePath, CancellationToken token = default)
         => ApplyCore(prepared, activePath, token, null);

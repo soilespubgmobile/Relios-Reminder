@@ -28,6 +28,12 @@ internal sealed class SettingsWindow : Window
     private bool previewPlaying, previewClosed;
     private bool operationRunning, closeAfterOperation;
     private CancellationTokenSource? operationStop;
+    private object?[] savedFields;
+    private readonly bool? savedStartup;
+    private object?[] PreferenceFields() => [theme.SelectedItem,alarmTone.SelectedValue,volume.Text,repeat.Text,
+        start.Text,end.Text,sound.IsChecked,topmost.IsChecked,quiet.IsChecked,critical.IsChecked,autoBackup.IsChecked];
+    internal bool CanEndSession => IsEnabled && OwnedWindows.Count==0 && !operationRunning && RestoreRequest is null &&
+        startup.IsChecked==savedStartup && savedFields.SequenceEqual(PreferenceFields());
     internal PreparedRestore? RestoreRequest { get; private set; }
     private const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue="ReliosReminder";
@@ -94,6 +100,8 @@ internal sealed class SettingsWindow : Window
             e.Cancel=true;closeAfterOperation=true;operationStop?.Cancel();
             result.Text="İşlemin güvenli biçimde durması bekleniyor…";
         };
+        savedStartup=startup.IsChecked;
+        savedFields=PreferenceFields();
         Closed+=(_,_)=>DisposePreview();
     }
     private AlarmTone SelectedTone=>alarmTone.SelectedItem as AlarmTone ?? AlarmTones.All.First(x=>x.Id==AlarmTones.DefaultId);
@@ -349,6 +357,7 @@ internal sealed class SettingsWindow : Window
         topmost.IsChecked=store.Setting("topmost","1")=="1";quiet.IsChecked=store.Setting("quiet_enabled","0")=="1";
         start.Text=store.Setting("quiet_start","22:00");end.Text=store.Setting("quiet_end","08:00");
         critical.IsChecked=store.Setting("critical_override","0")=="1";autoBackup.IsChecked=store.Setting("auto_backup","1")=="1";
+        savedFields=PreferenceFields();
         result.Text="Varsayılan ayarlar uygulandı.";
     });
     private void Diagnostics()=>Safe(()=>{

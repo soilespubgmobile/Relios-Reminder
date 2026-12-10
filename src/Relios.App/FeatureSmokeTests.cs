@@ -209,11 +209,71 @@ internal static class FeatureSmokeTests
         {
             notes?.Close(); main?.CloseForSmoke();
         }
+        TestImportPlanningDifferences(check,folder);
+        TestSessionEndWithSettings(check,folder);
         TestDisplayedOccurrences(check,folder);
         TestStaleCard(check, folder);
         TestUntimedEditor(check, folder);
         TestOccurrenceStatus(check, folder);
         RestoreScenarios(check, folder, reportDirectory);
+    }
+
+    private static void TestImportPlanningDifferences(Action<string,bool> check,string folder)
+    {
+        using var store=new Store(Path.Combine(folder,"planning-import.db"));
+        var day=DateTime.Today.AddDays(3);
+        var original=new Reminder{Title="Plan",Anchor=day,Due=day,Repeat=RepeatKind.Daily};
+        var id=store.Save(original);
+        foreach(var (row,label,expected) in new[]{
+            (original with{AfterCompletion=true},"Tekrar başlangıcı","Tamamladığım tarih"),
+            (original with{LeadDays="1,7"},"Ön uyarılar (gün önce)","1,7"),
+            (original with{DayOnly=true},"Gün içinde yapılacak iş","Evet"),
+            (original with{DayOnly=true,DayAlert=true},"Bitmediyse seçili saatte hatırlat","Evet")})
+        {
+            if(row.DayAlert)store.Save(original with{Id=id,DayOnly=true});
+            string json=JsonSerializer.Serialize(new Store.ExportFile(3,new List<Reminder>{row}));
+            var preview=store.PreviewImport(json);
+            var window=new ImportWindow(store,preview);
+            Modal(window,()=>
+            {
+                var details=Descendants<TextBox>(window).Where(b=>b.IsReadOnly && b.AcceptsReturn).Select(b=>b.Text).ToArray();
+                check("Import conflict explains the differing field "+label,preview.ConflictCount==1 &&
+                    details.Length==2 && details.Count(value=>value.Contains(label+": "+expected,StringComparison.Ordinal))==1);
+                Click(window,"Vazgeç");
+            });
+        }
+    }
+
+    private static void TestSessionEndWithSettings(Action<string,bool> check,string folder)
+    {
+        var store=new Store(Path.Combine(folder,"session-end.db"));
+        var main=new MainWindow(store,enableServices:false);
+        Exception? error=null;
+        try
+        {
+            ShowAndLayout(main);
+            main.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>
+            {
+                var settings=main.OwnedWindows.OfType<SettingsWindow>().Single();
+                try
+                {
+                    var volume=Input(settings,"Alarm ses seviyesi (0–100)");
+                    string saved=volume.Text; volume.Text=saved=="80"?"81":"80";
+                    check("Session shutdown protects modified settings",!main.TryPrepareExit());
+                    volume.Text=saved;
+                    var nested=new Window{Owner=settings};
+                    nested.Show();
+                    try { check("Session shutdown protects a nested settings operation",!main.TryPrepareExit()); }
+                    finally { nested.Close(); }
+                    check("Unchanged settings allow the session to shut down",main.TryPrepareExit());
+                }
+                catch(Exception ex){error=ex;}
+                finally{settings.Close();}
+            }));
+            Descendants<Button>(main).Single(b=>AutomationProperties.GetName(b)=="Ayarlar").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(error!=null)throw error;
+        }
+        finally{main.CloseForSmoke();store.Dispose();}
     }
 
     private static void TestDisplayedOccurrences(Action<string,bool> check,string folder)

@@ -76,6 +76,7 @@ public partial class MainWindow:Window
     }
     private void ClockChanged(object? sender,EventArgs e){TimeZoneInfo.ClearCachedData();Interlocked.Exchange(ref snapshotDirty,1);worker?.Wake();}
     private void PowerChanged(object sender,PowerModeChangedEventArgs e){if(e.Mode==PowerModes.Resume){TimeZoneInfo.ClearCachedData();Interlocked.Exchange(ref snapshotDirty,1);worker?.Wake();}}
+    private bool CanEndSession => !busy || OwnedWindows.OfType<SettingsWindow>().Any(window=>window.CanEndSession);
     private void SessionEnding(object sender,SessionEndingCancelEventArgs e){ExitApp(true);if(!exiting)e.Cancel=true;}
     private void WorkerError(Exception ex)
     {
@@ -233,6 +234,7 @@ public partial class MainWindow:Window
         try
         {
             var settings=new SettingsWindow(store){Owner=this};settings.ShowDialog();
+            if(exiting)return;
             if(settings.RestoreRequest is {} prepared)
             {
                 using(prepared)await RestoreDatabase(prepared);
@@ -306,11 +308,15 @@ public partial class MainWindow:Window
     private void OnClosing(object? sender,CancelEventArgs e){if(exiting)return;e.Cancel=true;Hide();}
     private void ExitApp(bool sessionEnding)
     {
-        if(exiting)return;
-        if(busy)return;
-        if(!sessionEnding&&MessageBox.Show("Çıkış yaparsan program yeniden açılana kadar alarm veremez. Çıkılsın mı?","Relios Reminder",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        if(notesWindow!=null&&!notesWindow.TrySavePending()){notesWindow.Show();notesWindow.Activate();return;}
-        CloseResources();store.Dispose();Application.Current.Shutdown();
+        if(!sessionEnding && (busy || MessageBox.Show("Çıkış yaparsan program yeniden açılana kadar alarm veremez. Çıkılsın mı?","Relios Reminder",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes))return;
+        if(TryPrepareExit())Application.Current.Shutdown();
+    }
+    internal bool TryPrepareExit()
+    {
+        if(exiting)return true;
+        if(!CanEndSession)return false;
+        if(notesWindow!=null&&!notesWindow.TrySavePending()){notesWindow.Show();notesWindow.Activate();return false;}
+        CloseResources();store.Dispose();return true;
     }
     private void CloseResources()
     {

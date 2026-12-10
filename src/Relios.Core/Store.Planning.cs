@@ -36,11 +36,32 @@ public sealed partial class Store
         }
     }
 
-    private bool ResumeCategories(DateTimeOffset now,TimeZoneInfo zone,SqliteTransaction tx)
+    internal int CountOverdueAfterBreaks(DateTimeOffset now,TimeZoneInfo zone,CancellationToken token)
+    {
+        lock(gate)
+        {
+            using var tx=db.BeginTransaction();
+            // Project each break at its own return boundary, even when that boundary is in the future.
+            // Disposing this uncommitted transaction restores the exact previewed data.
+            ResumeCategories(now,zone,tx,projectAll:true,token:token);
+            var pending=new HashSet<long>();
+            using(var command=Command("SELECT reminder_id,available_at FROM pending",tx))
+            using(var rows=command.ExecuteReader())
+                while(rows.Read())
+                {
+                    token.ThrowIfCancellationRequested();
+                    if(ReadUtc(rows.GetString(1))<=now) pending.Add(rows.GetInt64(0));
+                }
+            return ReadReminders("WHERE state=0 AND deleted=0",tx).Count(r =>
+                pending.Contains(r.Id) || (r.SnoozeUntil is {} at ? at<=now : r.Scheduled && Schedule.ToUtc(r.Due,zone)<=now));
+        }
+    }
+
+    private bool ResumeCategories(DateTimeOffset now,TimeZoneInfo zone,SqliteTransaction tx,bool projectAll=false,CancellationToken token=default)
     {
         var today=TimeZoneInfo.ConvertTime(now,zone).Date;
         bool changed=false;
-        foreach(var pause in ReadPauses(tx).Where(p=>p.Resume<=today))
+        foreach(var pause in ReadPauses(tx).Where(p=>projectAll || p.Resume<=today))
         {
             var boundary=Schedule.ToUtc(pause.Resume,zone);
             // Version 4 kept only the start date. Preserve pending alarms on that whole
@@ -53,6 +74,7 @@ public sealed partial class Store
                 """;
             foreach(var r in ReadReminders(affected,tx,("$c",pause.Category),("$prefix",RestorePausePrefix)))
             {
+                token.ThrowIfCancellationRequested();
                 if(r.Scheduled && r.Due<pause.Resume)
                 {
                     var next=Schedule.NextAfter(r,boundary.AddTicks(-1),zone);
@@ -73,19 +95,42 @@ public sealed partial class Store
         return changed;
     }
 
-    private void AdvanceAfterCompletion(Reminder r,DateTimeOffset completed,TimeZoneInfo zone,SqliteTransaction tx)
+    // Returns a newly queued occurrence only when the wall clock cannot identify its UTC instant.
+    private long? AdvanceAfterCompletion(Reminder r,DateTimeOffset completed,TimeZoneInfo zone,SqliteTransaction tx)
     {
         var local=TimeZoneInfo.ConvertTime(completed,zone).DateTime;
         var anchor=r.Repeat is RepeatKind.Minutes or RepeatKind.Hours ? local : local.Date.Add(r.Anchor.TimeOfDay);
         if(r.EndDate is {} end && anchor.Date>end.Date)
         {
             Write(r with{Scheduled=false,State=ReminderState.Completed},tx);
-            return;
+            return null;
         }
         var basis=r with{Anchor=anchor,Due=anchor};
-        var next=Schedule.NextAfter(basis,Schedule.ToUtc(anchor,zone),zone);
+        DateTime? next;
+        if (r.Repeat is RepeatKind.Minutes or RepeatKind.Hours)
+        {
+            var delay = r.Repeat == RepeatKind.Minutes ? TimeSpan.FromMinutes(r.Interval) : TimeSpan.FromHours(r.Interval);
+            var at = completed.ToUniversalTime().Add(delay);
+            var wall = TimeZoneInfo.ConvertTime(at,zone).DateTime;
+            if (wall.Year>9998 || (r.EndDate is {} last && wall.Date>last.Date))
+                next=null;
+            else if (Schedule.ParseExceptions(r.Exceptions).Contains(wall.Date))
+                next=Schedule.NextAfter(basis,Schedule.ToUtc(wall.Date.AddDays(1).AddTicks(-1),zone),zone);
+            else if (Schedule.ToUtc(wall,zone)!=at || wall<anchor)
+            {
+                // In the second copy of a repeated hour store the precise instant in the existing queue.
+                // Ordinary dates can continue to follow the computer's local time zone.
+                Write(basis with{Scheduled=false},tx);
+                Exec("INSERT INTO pending(reminder_id,scheduled_wall,available_at) VALUES($id,$wall,$at)",tx,
+                    ("$id",r.Id),("$wall",Wall(wall)),("$at",Utc(at)));
+                return Convert.ToInt64(Scalar("SELECT last_insert_rowid()",tx),CultureInfo.InvariantCulture);
+            }
+            else next=wall;
+        }
+        else next=Schedule.NextAfter(basis,Schedule.ToUtc(anchor,zone),zone);
         Write(next.HasValue ? basis with{Due=next.Value,Scheduled=true}
                             : r with{Scheduled=false,State=ReminderState.Completed},tx);
+        return null;
     }
 
     public void MoveOccurrence(Reminder expected,DateTime target,DateTimeOffset now,TimeZoneInfo zone,OccurrenceTarget? displayed=null)
@@ -109,8 +154,7 @@ public sealed partial class Store
             {
                 original=alarm.ScheduledWall;
                 Exec("""
-                    UPDATE pending SET available_at=$at,moved=1,
-                    snoozed=CASE WHEN shown_at IS NULL THEN snoozed ELSE 1 END,shown_at=NULL
+                    UPDATE pending SET available_at=$at,moved=1,snoozed=0,shown_at=NULL
                     WHERE id=$id
                     """,tx,("$at",Utc(available)),("$id",alarm.Id));
             }
@@ -149,7 +193,7 @@ public sealed partial class Store
         using var cmd=Command("""
             SELECT a.id,r.id,r.title,r.notes,r.category,r.priority,a.occurrence,a.available_at,r.sound,a.days,r.linked_note,p.available_at
             FROM lead_alerts a JOIN reminders r ON r.id=a.reminder_id
-            LEFT JOIN pending p ON p.reminder_id=r.id AND p.scheduled_wall=a.occurrence AND p.moved=1
+            LEFT JOIN pending p ON p.reminder_id=r.id AND p.scheduled_wall=a.occurrence AND (p.moved=1 OR r.after_completion=1)
             WHERE r.state=0 AND r.deleted=0 AND a.dismissed=0 AND a.available_at<=$now
             AND (p.id IS NULL OR p.snoozed=0)
             AND r.category NOT IN (SELECT category FROM category_pauses)
@@ -168,12 +212,11 @@ public sealed partial class Store
         foreach(var r in ReadReminders("WHERE lead_days<>'' AND state=0 AND deleted=0 AND category NOT IN (SELECT category FROM category_pauses)",tx))
         {
             var occurrences=new List<(DateTime Key,DateTime Wall)>();
-            if(r.Scheduled) occurrences.Add((r.Due,r.Due));
-            foreach(var moved in ReadPending("WHERE p.reminder_id=$id AND p.moved=1 AND p.snoozed=0 AND p.available_at>$now",tx,("$id",r.Id),("$now",Utc(now))))
-                occurrences.Add((moved.ScheduledWall,TimeZoneInfo.ConvertTime(moved.AvailableAt,zone).DateTime));
+            if(r.Scheduled && Schedule.ToUtc(r.Due,zone)>now) occurrences.Add((r.Due,r.Due));
+            foreach(var pending in ReadPending("WHERE p.reminder_id=$id AND (p.moved=1 OR r.after_completion=1) AND p.snoozed=0 AND p.available_at>$now",tx,("$id",r.Id),("$now",Utc(now))))
+                occurrences.Add((pending.ScheduledWall,TimeZoneInfo.ConvertTime(pending.AvailableAt,zone).DateTime));
             foreach(var (key,wall) in occurrences)
             {
-                if(Schedule.ToUtc(wall,zone)<=now) continue;
                 foreach(var days in r.LeadDays.Split(',').Select(d=>int.Parse(d,CultureInfo.InvariantCulture)))
                 {
                     var at=Schedule.ToUtc(wall.AddDays(-days),zone);
@@ -191,7 +234,7 @@ public sealed partial class Store
             DELETE FROM lead_alerts WHERE NOT EXISTS
             (SELECT 1 FROM reminders r WHERE r.id=lead_alerts.reminder_id AND
             ((r.scheduled=1 AND r.due=lead_alerts.occurrence) OR EXISTS
-             (SELECT 1 FROM pending p WHERE p.reminder_id=r.id AND p.moved=1 AND p.scheduled_wall=lead_alerts.occurrence AND p.available_at>$now)))
+             (SELECT 1 FROM pending p WHERE p.reminder_id=r.id AND (p.moved=1 OR r.after_completion=1) AND p.scheduled_wall=lead_alerts.occurrence AND p.available_at>$now)))
             """,tx,("$now",Utc(now)))>0;
         return changed;
     }

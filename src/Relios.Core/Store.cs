@@ -191,6 +191,9 @@ public sealed partial class Store : IDisposable
         {
             using var tx=db.BeginTransaction();var r=ReadReminders("WHERE id=$id",tx,("$id",id)).SingleOrDefault()??throw new InvalidOperationException("Hatırlatma bulunamadı.");
             if(expected!=null && expected!=r)throw new InvalidOperationException("Hatırlatma değişti. Listeyi yenileyip yeniden dene.");
+            // An explicit pause replaces the temporary pause introduced by a full restore.
+            if (!deleted.HasValue && state == ReminderState.Paused)
+                Exec("DELETE FROM settings WHERE key=$key",tx,("$key",RestorePausePrefix+id.ToString(CultureInfo.InvariantCulture)));
             // Trash/restore changes visibility only; it must not overwrite a concurrent completion.
             var updated=r with{State=deleted.HasValue?r.State:state,Deleted=deleted??r.Deleted};Write(updated,tx);
             HistoryAdd(r.Title,deleted==true?"Çöp kutusuna taşındı":deleted==false?"Geri yüklendi":state==ReminderState.Paused?"Duraklatıldı":"Etkinleştirildi",DateTimeOffset.UtcNow,tx);tx.Commit();
@@ -316,10 +319,11 @@ public sealed partial class Store : IDisposable
             else
             {
                 Exec("DELETE FROM pending WHERE id=$id;",tx,("$id",pendingId));
-                if(before.AfterCompletion) AdvanceAfterCompletion(before,now,zone??TimeZoneInfo.Local,tx);
+                long? createdPending=null;
+                if(before.AfterCompletion) createdPending=AdvanceAfterCompletion(before,now,zone??TimeZoneInfo.Local,tx);
                 else Exec("UPDATE reminders SET state=2 WHERE id=$id AND scheduled=0 AND NOT EXISTS(SELECT 1 FROM pending WHERE reminder_id=$id);",tx,("$id",p.ReminderId));
                 Exec("DELETE FROM lead_alerts WHERE reminder_id=$id AND occurrence=$wall",tx,("$id",p.ReminderId),("$wall",Wall(p.ScheduledWall)));
-                if(action==AlarmAction.Complete)undo=Capture(before,p,tx,priorLeads);
+                if(action==AlarmAction.Complete)undo=Capture(before,p,tx,priorLeads,createdPending);
                 HistoryAdd(p.Title,action==AlarmAction.Skip?"Atlandı":"Tamamlandı",now,tx);
             }
             tx.Commit();lastCompletion=undo;
@@ -333,7 +337,8 @@ public sealed partial class Store : IDisposable
             var p=ResolveOccurrence(r,displayed,zone,tx);
             if(p!=null){tx.Rollback();tx.Dispose();Act(p.Id,skip?AlarmAction.Skip:AlarmAction.Complete,now,zone:zone,expected:p);return;}
             var priorLeads=skip?[]:OccurrenceLeads(id,r.Due,tx);
-            if(r.AfterCompletion)AdvanceAfterCompletion(r,now,zone,tx);
+            long? createdPending=null;
+            if(r.AfterCompletion)createdPending=AdvanceAfterCompletion(r,now,zone,tx);
             else
             {
                 var next=Schedule.NextAfter(r,now,zone);
@@ -341,7 +346,7 @@ public sealed partial class Store : IDisposable
                 Write(r with{Due=next??r.Due,Scheduled=next.HasValue,State=remains?ReminderState.Active:ReminderState.Completed,SnoozeUntil=null},tx);
             }
             Exec("DELETE FROM lead_alerts WHERE reminder_id=$id AND occurrence=$wall",tx,("$id",r.Id),("$wall",Wall(r.Due)));
-            var undo=skip?null:Capture(r,null,tx,priorLeads);
+            var undo=skip?null:Capture(r,null,tx,priorLeads,createdPending);
             HistoryAdd(r.Title,skip?"Atlandı":"Tamamlandı",now,tx);tx.Commit();lastCompletion=undo;
         }
     }

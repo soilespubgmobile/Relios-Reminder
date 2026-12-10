@@ -1,4 +1,4 @@
-# Relios Reminder 0.6.6 — Kullanım
+# Relios Reminder 0.6.7 — Kullanım
 
 Relios, çevrimdışı bir Windows hatırlatma uygulaması ve not defteridir. Hesap veya internet istemez. Kullanıcı dosyalarını taramaz; disk temizliği, disk sağlığı veya işletim sistemi bakım işlevi yoktur. Kendi veritabanını, yedeklerini ve sınırlı hata günlüğünü yönetir.
 
@@ -137,6 +137,14 @@ Eski veri biçimi 1, 2 veya 3 olan yedekler ayrı geçici kopyada güncel biçim
 Geri yükleme sonrası yeni bir günlük yedek gerekirse aynı günün işlem öncesi kopyası yeniden kullanılmaz. Yedekler programın kendi verilerine aittir; bu bölüm sistem veya disk bakım aracı değildir.
 
 Daha yeni şemayı eski programla açma denemesi reddedilir. Eski sürüme dönmeniz gerekirse o sürüme uygun yükseltme öncesi yedeği kullanın. Otomatik sürüm düşürme veya sessizce boş veritabanıyla devam etme yapılmaz.
+
+## 0.6.7’de alarm ve veri davranışı
+
+- **Bu tarihi taşı** gösterilmiş bir alarmın ön uyarılarını yeni tarihe göre kurar. **Ertele** ise yalnızca ana alarmı erteler.
+- Tam yedek önizlemesi kategori dönüşünde atlanacak tekrarları zamanı gelmiş sayısından çıkarır. Geri yüklenmiş bir hatırlatmayı elle etkinleştirip yeniden duraklatırsan son kararın korunur.
+- Tamamlamadan itibaren dakika ve saat tekrarları, saatin geri alındığı gün de seçilen süre dolduğunda çalışır.
+- JSON karşılaştırmasında ön uyarılar, gün içi iş, saatli uyarı ve tekrarın başlangıç tercihi görünür. TXT ajanda ayın sıralı günü için kaç ayda bir tekrarlandığını yazar.
+- Değişiklik yapılmamış Ayarlar penceresi Windows oturumunun kapanmasına izin verir. Kaydedilmemiş tercihler ve devam eden veri işlemleri korunur.
 
 ## 0.6.6’da kategori araları ve veri aktarımı
 

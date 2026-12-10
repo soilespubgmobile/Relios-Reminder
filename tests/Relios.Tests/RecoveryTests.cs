@@ -103,6 +103,57 @@ internal static class RecoveryTests
             Assert(reopened.Get(weekly)!.Due == first.AddDays(7) && reopened.Get(relative)!.Due == end.AddDays(7).Add(When.TimeOfDay), "both recurring schedules continue in phase");
         });
 
+        check("Manually pausing a reactivated restored reminder preserves the user's pending recurrence", () =>
+        {
+            var folder=Folder();
+            string source=Path.Combine(folder,"source.db"), target=Path.Combine(folder,"active.db");
+            var first=When.AddDays(1);
+            var resume=Now.AddDays(4);
+            using(var s=new Store(source))
+            {
+                s.Save(new Reminder{Title="Weekly",Anchor=first,Due=first,Repeat=RepeatKind.Weekly});
+                s.PauseCategory("Kişisel",resume.Date,Now,TimeZoneInfo.Utc);
+            }
+            using(new Store(target)){}
+            using(var prepared=Recovery.Prepare(source,target,Now,TimeZoneInfo.Utc)) Recovery.Apply(prepared,target);
+            using(var s=new Store(target))
+            {
+                s.ChangeState(1,ReminderState.Active);
+                s.ChangeState(1,ReminderState.Paused);
+            }
+            using var reopened=new Store(target);
+            reopened.GenerateDue(resume,TimeZoneInfo.Utc);
+            Assert(reopened.Get(1)!.Due==first && reopened.Get(1)!.State==ReminderState.Paused,"manual pause kept");
+            reopened.ChangeState(1,ReminderState.Active);
+            reopened.GenerateDue(resume,TimeZoneInfo.Utc);
+            Assert(reopened.Ready(resume).Single().ScheduledWall==first,"missed occurrence preserved");
+        });
+
+        check("Restore preview excludes skipped category repeats and counts preserved overdue alarms", () =>
+        {
+            var folder=Folder();
+            string source=Path.Combine(folder,"source.db"), target=Path.Combine(folder,"active.db");
+            using(var s=new Store(source))
+            {
+                var weekly=new Reminder{Title="Held",Anchor=When,Due=When,Repeat=RepeatKind.Weekly};
+                s.Save(weekly);
+                s.GenerateDue(Now,TimeZoneInfo.Utc); // Already pending before the break.
+                var next=When.AddDays(1);
+                s.Save(weekly with{Title="Skipped",Anchor=next,Due=next});
+                s.Save(weekly with{Title="One-off",Anchor=next,Due=next,Repeat=RepeatKind.Once});
+                s.PauseCategory(weekly.Category,When.AddDays(4).Date,Now.AddHours(1),TimeZoneInfo.Utc);
+            }
+            using(new Store(target)){}
+            using var prepared=Recovery.Prepare(source,target,Now.AddDays(2),TimeZoneInfo.Utc);
+            Assert(prepared.Preview.OverdueReminderCount==2 && prepared.Preview.ActiveReminderCount==3,"only preserved reminders counted");
+            Recovery.Apply(prepared,target);
+            using var restored=new Store(target);
+            foreach(var r in restored.Load())restored.ChangeState(r.Id,ReminderState.Active);
+            Assert(restored.CategoryPauses().Count==1,"preview projection did not consume the break");
+            restored.GenerateDue(Now.AddDays(4),TimeZoneInfo.Utc);
+            Assert(restored.Ready(Now.AddDays(4)).Count==2,"preview matches delivery");
+        });
+
         check("Restored pending alarms stay inactive until explicit reminder resume", () =>
         {
             string folder = Folder(), active = Path.Combine(folder, "reminders.db"), source = Path.Combine(folder, "chosen.db");

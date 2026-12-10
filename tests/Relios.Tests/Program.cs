@@ -487,6 +487,63 @@ Check("All old card actions are rejected during a category break and the alarm r
     s.Act(card.Id,AlarmAction.Complete,U(t.AddDays(1)),expected:card,requireReady:true);
     Eq(ReminderState.Completed,s.Get(card.ReminderId)!.State);
 }));
+Check("Moving a displayed alarm schedules new leads; snoozing it still suppresses them",()=>Db((s,file)=>
+{
+    var id=s.Save(R(t) with{LeadDays="1"});
+    s.GenerateDue(U(t),utc);
+    Eq(1,s.RecordShown(s.Ready(U(t)),U(t)));
+    s.MoveOccurrence(s.Get(id)!,t.AddDays(4),U(t.AddMinutes(1)),utc);
+    using var reopened=new Store(file);
+    Eq(false,reopened.Snapshot().Pending.Single().Snoozed);
+    reopened.GenerateDue(U(t.AddDays(3)),utc);
+    Eq(1,reopened.Ready(U(t.AddDays(3))).Single().LeadDays);
+    var at=U(t.AddDays(4));
+    reopened.GenerateDue(at,utc);
+    var card=reopened.Ready(at).Single();
+    reopened.Act(card.Id,AlarmAction.Snooze,at,at.AddDays(2),utc,card,true);
+    reopened.GenerateDue(at.AddDays(1),utc);
+    Eq(0,reopened.Ready(at.AddDays(1)).Count);
+    Eq(1,reopened.Ready(at.AddDays(2)).Count);
+}));
+foreach(var (hour,minute,kind,interval) in new[]{(6,15,RepeatKind.Minutes,5),(5,58,RepeatKind.Minutes,5),
+    (5,15,RepeatKind.Hours,1),(5,15,RepeatKind.Minutes,5)})
+{
+    Check($"Relative {kind} at {hour}:{minute} UTC keeps its elapsed interval through the repeated hour",()=>Db((s,file)=>
+    {
+        var first=new DateTime(2027,11,7,0,30,0);
+        var now=new DateTimeOffset(2027,11,7,hour,minute,0,TimeSpan.Zero);
+        var at=kind==RepeatKind.Hours?now.AddHours(interval):now.AddMinutes(interval);
+        var id=s.Save(R(first,kind,interval) with{AfterCompletion=true});
+        s.GenerateDue(now,ny);
+        var original=s.Ready(now).Single();
+        s.Act(original.Id,AlarmAction.Complete,now,zone:ny,expected:original,requireReady:true);
+        s.UndoCompletion();
+        Eq(original,s.Ready(now).Single());
+        Eq(1,s.Snapshot().Pending.Count);
+        s.Finish(id,false,now,ny);
+        using var reopened=new Store(file);
+        var target=OccurrenceTarget.First(reopened.Get(id)!,reopened.Snapshot().Pending,ny);
+        Eq(at,target!.At);
+        reopened.GenerateDue(at.AddSeconds(-1),ny);
+        Eq(0,reopened.Ready(at.AddSeconds(-1)).Count);
+        reopened.GenerateDue(at,ny);
+        var next=reopened.Ready(at).Single();
+        Eq(at,next.AvailableAt);
+        Eq(false,next.Snoozed);
+        Eq(TimeZoneInfo.ConvertTime(at,ny).DateTime,next.ScheduledWall);
+    }));
+}
+Check("Agenda preserves the month interval for the nth weekday",()=>Db((s,_)=>
+{
+    var monday=new DateTime(2027,1,11,9,0,0);
+    var id=s.Save(R(monday,RepeatKind.MonthlyNthWeekday));
+    var monthly=s.Get(id)!;
+    var first=s.AgendaText();
+    s.Save(monthly with{Interval=2});
+    var second=s.AgendaText();
+    Eq(true,second.Contains("Her 2 ayda bir") && !first.Contains("Her 2 ayda bir"));
+    Eq(true,first.Contains("2. Pazartesi") && second.Contains("2. Pazartesi"));
+}));
 NoteTests.Run(Check,temp);
 WorkerTests.Run(Check,temp);
 BackupTests.Run(Check,temp);

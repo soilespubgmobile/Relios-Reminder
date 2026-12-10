@@ -2,7 +2,7 @@
 
 Çevrimdışı çalışan, Türkçe arayüzlü Windows hatırlatma uygulaması ve sade not defteri.
 
-**Sürüm 0.6.6 · Windows x64.** Tamamlamaya bağlı tekrar, tek tarihi taşıma, gün bazlı ön uyarılar, tamamlamayı geri alma, gün içinde işler, not bağlantısı, kategoriye ara verme, Türkçe TXT ajanda ve açılışta yedekten kurtarma içerir. Eski veri dosyaları ilk açılışta yedeklenerek yükseltilir. Yerel Windows derlemesi test raporlarını `artifacts/` altına yazar. GitHub üzerinden yürütülen derlemelerin sonuçları [Actions](https://github.com/soilespubgmobile/Relios-Reminder/actions/workflows/windows-ci.yml) sayfasındadır. Raporu değerlendirirken kaynak sürümü ve EXE’nin SHA-256 özetini karşılaştır.
+**Sürüm 0.6.7 · Windows x64.** Tamamlamaya bağlı tekrar, tek tarihi taşıma, gün bazlı ön uyarılar, tamamlamayı geri alma, gün içinde işler, not bağlantısı, kategoriye ara verme, Türkçe TXT ajanda ve açılışta yedekten kurtarma içerir. Eski veri dosyaları ilk açılışta yedeklenerek yükseltilir. Yerel Windows derlemesi test raporlarını `artifacts/` altına yazar. GitHub üzerinden yürütülen derlemelerin sonuçları [Actions](https://github.com/soilespubgmobile/Relios-Reminder/actions/workflows/windows-ci.yml) sayfasındadır. Raporu değerlendirirken kaynak sürümü ve EXE’nin SHA-256 özetini karşılaştır.
 
 ## Kapsam
 

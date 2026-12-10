@@ -12,14 +12,14 @@ public sealed partial class Store
         while(rows.Read())list.Add(new(rows.GetInt64(0),rows.GetString(1),rows.GetInt32(2),rows.GetString(3),rows.GetBoolean(4),rows.IsDBNull(5)?null:rows.GetString(5)));
         return list;
     }
-    private sealed record Completion(Reminder Before,Reminder After,List<PendingAlarm> Remaining,PendingAlarm? Removed,List<LeadState> RemovedLeads);
+    private sealed record Completion(Reminder Before,Reminder After,List<PendingAlarm> Remaining,PendingAlarm? Removed,List<LeadState> RemovedLeads,long? CreatedPending);
     private Completion? lastCompletion;
     public bool HasCompletionUndo { get { lock(gate)return lastCompletion!=null; } }
     public void ForgetCompletion(){lock(gate)lastCompletion=null;}
-    private Completion Capture(Reminder before,PendingAlarm? removed,SqliteTransaction tx,List<LeadState> previousLeads)
+    private Completion Capture(Reminder before,PendingAlarm? removed,SqliteTransaction tx,List<LeadState> previousLeads,long? createdPending)
     {
         var after=ReadReminders("WHERE id=$id",tx,("$id",before.Id)).Single();
-        return new(before,after,ReadPending("WHERE p.reminder_id=$id",tx,("$id",before.Id)),removed,previousLeads);
+        return new(before,after,ReadPending("WHERE p.reminder_id=$id",tx,("$id",before.Id)),removed,previousLeads,createdPending);
     }
 
     public void UndoCompletion()
@@ -32,6 +32,11 @@ public sealed partial class Store
             if(ReadReminders("WHERE id=$id",tx,("$id",id)).SingleOrDefault()!=undo.After ||
                !ReadPending("WHERE p.reminder_id=$id",tx,("$id",id)).SequenceEqual(undo.Remaining))
                 throw new InvalidOperationException("Bu alarm sonradan değişti. Geri alınamadı.");
+            if(undo.CreatedPending is long created)
+            {
+                Exec("DELETE FROM lead_alerts WHERE reminder_id=$id AND occurrence=(SELECT scheduled_wall FROM pending WHERE id=$p)",tx,("$id",id),("$p",created));
+                Exec("DELETE FROM pending WHERE id=$p",tx,("$p",created));
+            }
             Write(undo.Before,tx);
             if(undo.Removed is {} p)
                 Exec("INSERT INTO pending(id,reminder_id,scheduled_wall,available_at,snoozed,moved) VALUES($p,$id,$wall,$at,$s,$m)",tx,

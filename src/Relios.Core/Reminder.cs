@@ -232,7 +232,7 @@ public static class Schedule
     {
         RepeatKind.Once=>"Tek sefer", RepeatKind.Weekdays=>"Hafta içi", RepeatKind.SelectedWeekdays=>"Seçili günler",
         RepeatKind.MonthEnd=>r.Interval==1?"Ayın son günü":$"Her {r.Interval} ayın son günü",
-        RepeatKind.MonthlyNthWeekday=>"Ayın sıralı günü",
+        RepeatKind.MonthlyNthWeekday=>r.Interval==1?"Ayın sıralı günü":$"Her {r.Interval} ayda bir · ayın sıralı günü",
         _=>r.Interval==1?r.Repeat switch {RepeatKind.Minutes=>"Her dakika",RepeatKind.Hours=>"Her saat",RepeatKind.Daily=>"Her gün",RepeatKind.Weekly=>"Her hafta",RepeatKind.Monthly=>"Her ay",RepeatKind.Yearly=>"Her yıl",_=>""}:
         $"Her {r.Interval} "+(r.Repeat switch {RepeatKind.Minutes=>"dakika",RepeatKind.Hours=>"saat",RepeatKind.Daily=>"gün",RepeatKind.Weekly=>"hafta",RepeatKind.Monthly=>"ay",RepeatKind.Yearly=>"yıl",_=>""})
     };
