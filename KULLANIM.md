@@ -1,4 +1,4 @@
-# Relios Reminder 0.5.0 — Kullanım
+# Relios Reminder 0.6.7 — Kullanım
 
 Relios, çevrimdışı bir Windows hatırlatma uygulaması ve not defteridir. Hesap veya internet istemez. Kullanıcı dosyalarını taramaz; disk temizliği, disk sağlığı veya işletim sistemi bakım işlevi yoktur. Kendi veritabanını, yedeklerini ve sınırlı hata günlüğünü yönetir.
 
@@ -41,6 +41,8 @@ Zamanlar bilgisayarın yerel duvar saatine bağlıdır. Saat dilimi değişirse 
 
 Program kapalıyken kaçırılan çok sayıda tekrar, aynı serinin bir bekleyen uyarısında birleştirilir. Gelecekteki tekrar tarihi ileri alınır; geçmişteki her dakika için ayrı pencere açılmaz. Ertelenmiş alarmlar ayrı saklanır; yeni normal tekrarları engellemez.
 
+Bildirim kartı ana ekranın sağ alt köşesinde, görev çubuğunun üstünde açılır. Kartta hatırlatmanın adı, saati ve varsa notu görünür. **Tamamla** veya **5 dk ertele** ile işlem yapabilirsin. Diğer süreler, özel erteleme, sessize alma ve atlama için **Diğer** düğmesini kullan. Birden fazla alarm varsa listeden seçim yapabilirsin. Açıkken pencereyi sürükleyebilirsin. Bir sonraki açılışta sağ alt köşeye döner.
+
 Alarm merkezinde **Tamamla**, **Bu tekrarı atla** veya erteleme seçilir. Tamamlamak bir tekrarlı serinin tamamını bitirmez; ilgili oluşumu bitirir. Seriyi durdurmak için ana listeden **Duraklat** seçilir. Ana listeden zamanı gelmeden tamamlanan tekrarlı kayıt bir sonraki zamana ilerler.
 
 Alarm penceresinin X düğmesi görevleri tamamlamaz; pencereyi bir dakika saklar. Yeni alarm gelirse tekrar görünür. **Sesi sustur**, mevcut alarmların tekrar sesini susturur; yeni gelen alarm ayrı değerlendirilir. Sessiz saatler yalnızca sesi etkiler, görünür uyarıyı kaldırmaz. Kritik alarmların sessiz saatleri aşması ayrı tercihtir. Sessiz saatlerin başlangıcı ve bitişi aynıysa tüm gün sessiz kabul edilir.
@@ -74,7 +76,7 @@ Sol menüdeki **Not defteri** bağımsız bir pencere açar. Aynı anda tek not 
 - Sabitleme, arşiv, çöp kutusu ve geri yükleme; kalıcı silme ayrıca onay ister.
 - Başlık ve metinde Türkçe arama. Büyük listelerde en fazla 500 özet gösterilir; toplam sayı belirtilir.
 - **Metne aktar**, kaydedilemeyen mevcut editör metnini de dışa aktarabilir.
-- **Hatırlatma oluştur**, notun kopyasıyla yeni hatırlatma ekranı açar. İki kayıt birbirine bağlı değildir. Not 12.000 karakteri aşıyorsa hatırlatma metnini kısaltmak için onay istenir; tam not korunur.
+- **Hatırlatma oluştur**, notun kopyasıyla yeni hatırlatma ekranı açar. Bağlı not alanı bu notu seçer. Açıklamadaki kopya kaydedildiği haliyle kalır. Not 12.000 karakteri aşıyorsa hatırlatma metnini kısaltmak için onay istenir; tam not korunur.
 
 ### Bütün notları dışa aktarma
 
@@ -90,7 +92,7 @@ Ani güç kesintisinde veya süreç sonlandırılmasında son otomatik kayıttan
 
 Ana listede **Ctrl+N** yeni hatırlatma, **Ctrl+F** arama açar. Not penceresi kendi arama ve yeni not kısayollarını kullanır. Metin alanındayken Ctrl+Z normal metin geri alma davranışını korur.
 
-Ana listede **Geri al / Ctrl+Z**, son duraklatma, çöp kutusuna taşıma veya geri yükleme işlemini geri alır. Bu işlemden sonra kayıt değiştiyse üzerine yazmaz. Tamamlama, düzenleme, kalıcı silme ve uygulama yeniden başlatma için genel işlem geri alma değildir.
+Ana listede **Geri al / Ctrl+Z**, son tamamlama, duraklatma, çöp kutusuna taşıma veya geri yükleme işlemini geri alır. Bu işlemden sonra kayıt değiştiyse üzerine yazmaz. Düzenleme, kalıcı silme ve uygulama yeniden başlatma için genel işlem geri alma değildir.
 
 Graphite, Soft Slate, Midnight, Warm Paper ve Sistem görünümleri vardır. Ana ekranın menüsü, listesi, araması, durum etiketleri ve diğer pencerelerdeki alanlar aynı renk düzenini kullanır. İşlem çubuğu bir kayıt seçildiğinde veya geri alınabilecek bir işlem olduğunda görünür. Dar pencerede işlemler satıra sığacak biçimde bölünür; uzun içerik kaydırılabilir. Klavye odağı görünür bir çerçeveyle belirtilir. Windows yüksek karşıtlık açıkken sistem renkleri kullanılır. Sabitlenen kayıtlar listede önce gelir. Ayarları sıfırlamak hatırlatmaları, notları veya geçmişi silmez; Windows başlangıç tercihini değiştirmez.
 
@@ -130,11 +132,55 @@ Yeni kayıtlar duraklatılmış olarak eklenir. Tamamen aynı tanımlar yeniden 
 
 Bekleyen ve ertelenen alarm kayıtları korunur; ilgili hatırlatma yeniden etkinleştirilince çalışabilir. Geri yükleme, yedekteki kayıtları mevcut kayıtlarla birleştirmez: programın veri durumunu yedekteki durumla değiştirir. Önceki durumun yedeği ayrıca korunur.
 
-Eski veri biçimi 1 veya 2 olan yedekler ayrı geçici kopyada güncel biçime dönüştürülür; seçilen özgün yedek değiştirilmez. Daha yeni veya uyumsuz biçim, bozuk içerik, geçersiz kayıt ilişkileri ve beklenmeyen şema reddedilir. İşlem yarıda kalırsa başlangıç denetimi tamamlanmış geri yüklemeyi veya işlem öncesi korunan durumu belirler; sessizce boş bir veritabanı açıp devam edilmez. İptal isteği tamamlanmış bir işlemi geriye sarma garantisi değildir; uygulama son kesin durumu bildirir.
+Eski veri biçimi 1, 2 veya 3 olan yedekler ayrı geçici kopyada güncel biçime dönüştürülür; seçilen özgün yedek değiştirilmez. Daha yeni veya uyumsuz biçim, bozuk içerik, geçersiz kayıt ilişkileri ve beklenmeyen şema reddedilir. İşlem yarıda kalırsa başlangıç denetimi tamamlanmış geri yüklemeyi veya işlem öncesi korunan durumu belirler; sessizce boş bir veritabanı açıp devam edilmez. İptal isteği tamamlanmış bir işlemi geriye sarma garantisi değildir; uygulama son kesin durumu bildirir.
 
 Geri yükleme sonrası yeni bir günlük yedek gerekirse aynı günün işlem öncesi kopyası yeniden kullanılmaz. Yedekler programın kendi verilerine aittir; bu bölüm sistem veya disk bakım aracı değildir.
 
 Daha yeni şemayı eski programla açma denemesi reddedilir. Eski sürüme dönmeniz gerekirse o sürüme uygun yükseltme öncesi yedeği kullanın. Otomatik sürüm düşürme veya sessizce boş veritabanıyla devam etme yapılmaz.
+
+## 0.6.7’de alarm ve veri davranışı
+
+- **Bu tarihi taşı** gösterilmiş bir alarmın ön uyarılarını yeni tarihe göre kurar. **Ertele** ise yalnızca ana alarmı erteler.
+- Tam yedek önizlemesi kategori dönüşünde atlanacak tekrarları zamanı gelmiş sayısından çıkarır. Geri yüklenmiş bir hatırlatmayı elle etkinleştirip yeniden duraklatırsan son kararın korunur.
+- Tamamlamadan itibaren dakika ve saat tekrarları, saatin geri alındığı gün de seçilen süre dolduğunda çalışır.
+- JSON karşılaştırmasında ön uyarılar, gün içi iş, saatli uyarı ve tekrarın başlangıç tercihi görünür. TXT ajanda ayın sıralı günü için kaç ayda bir tekrarlandığını yazar.
+- Değişiklik yapılmamış Ayarlar penceresi Windows oturumunun kapanmasına izin verir. Kaydedilmemiş tercihler ve devam eden veri işlemleri korunur.
+
+## 0.6.6’da kategori araları ve veri aktarımı
+
+- Kategoriye ara verdiğinde, ekranda kısa süre kalan eski karttan alarmı tamamlamak, atlamak veya ertelemek mümkün olmaz. Tek seferlik alarm dönüş gününde yeniden görünür.
+- Ara sırasında alınan tam yedeği geri yüklediğinde, araya denk gelen tekrarlar atlanır. Geri yüklemenin duraklattığı hatırlatmaları yine kendin etkinleştirirsin.
+- Tam yedek önizlemesindeki zamanı gelmiş hatırlatma sayısı, süresi dolmuş ertelemeleri de içerir. Aynı hatırlatma bir kez sayılır.
+- JSON dosyası en fazla 128 MiB ve 10.000 hatırlatma içerebilir. Sınır dışa ve içe aktarımda denetlenir. Daha büyük arşivleri taşımak için tam veritabanı yedeğini kullan.
+- Bugüne saatsiz iş kaydederken geçmiş tarih onayı çıkmaz. Geçmiş bir güne saatsiz iş eklediğinde onay metni bunun saatsiz bir iş olduğunu belirtir.
+
+## 0.6.5’te alarm ve gün listesi
+
+- Açık bir alarmı başka tarihe taşırsan eski bildirim kartındaki düğmeler yeni tarihteki alarmı değiştiremez.
+- Bir tamamlamayı geri aldığında, sonraki tekrar için kapattığın veya ertelediğin ön uyarı kararın korunur.
+- Saatsiz bir işi **Bu tarihi taşı** ile bugüne alabilirsin. İş **Bugün** listesine girer ve sessiz kalır.
+- **Ertelendi** etiketi listede görünen tarihe aittir. Saatli uyarısı geçen bir günlük iş **Gecikenler** listesinde **Gecikti** olarak görünür.
+
+## 0.6.1 zamanlama düzeltmeleri
+
+- Kategoriye ara verdiğinde başlangıç anı kaydedilir. O andan önce beklemeye giren ve zamanı gelmiş alarmlar dönüşte yeniden görünür. 0.6.0 yalnızca başlangıç gününü kaydettiği için, önceden açılmış bir aranın ilk gününde bekleyen kayıtlar korunur.
+- **Bu tarihi taşı** ve **Tamamla**, seçilen listede gördüğün tarihe uygulanır. Aynı tarihi yeniden taşıdığında sonraki haftanın planı korunur.
+- Taşınan ana alarm sonradan ertelenirse o iş için yeni bir ön uyarı üretilmez.
+- Saatsiz tekrarlı işlerde bugünün ve önceki günün açık işleri ayrı tutulur. **Bugün** ekranından tamamlama önceki günü kapatmaz.
+- 0.6.0 veri dosyası ilk açılışta `Backups/Before-v5-….db` olarak yedeklenir. Daha eski biçimlerin kendi yükseltme yedekleri de korunur.
+
+## Planlama ve kurtarma
+
+- **Tekrarı tamamladığım tarihten say** gelişmiş seçeneklerdedir. Dakika, saat, gün, hafta, ay ve yıl aralıkları için kullanılabilir. Alarm beklerken sonraki tarih oluşmaz. Tamamlandığında gün ve daha uzun aralıklar seçili saati korur. Eski kayıtlar ilk tarihe bağlı kalır.
+- **Bu tarihi taşı** ana listedeki seçili hatırlatmanın sıradaki planlı tarihini tek seferlik değiştirir. Diğer tekrarlar ilk takvimde kalır. Taşınan uyarı ve tarihi TXT ajandada da görünür.
+- **Ön uyarılar** alanına en fazla on farklı gün sayısı girilebilir (örneğin `30, 7, 1`). Sıradaki planlanmış tarih ve taşınmış tarihler için çalışır. Program birden fazla eşiği kapalı geçirdiyse en yakın ön uyarıyı gösterir. Ön uyarıyı kapatmak ana işi bitirmez.
+- **Gün içinde yapılacak iş** seçilince saat zorunluluğu kalkar. İş Bugün listesinde görünür. **Bitmediyse seçili saatte hatırlat** açılırsa o gün için ayrıca saat belirlenebilir.
+- **Tamamlamayı geri al** son tamamlamayı ve ilgili tarihi aynı oturumda geri getirir. Son alarm tamamlandığında düğme kısa süre alarm merkezinde görünür. Ana penceredeki **Geri al** ya da Ctrl+Z de kullanılabilir. Sonradan değişen kaydın üstüne yazılmaz.
+- **Bağlı not** mevcut bir notu seçer. Ana listeden veya alarm penceresinden güncel not açılabilir. Not silinirse hatırlatma korunur.
+- **Ayarlar → Kategoriye ara ver** seçili kategorideki işleri ve dönüş gününü gösterir. Dönüş günü dahildir: alarmlar o gün yeniden başlar. Ara sırasında kaçan tek seferlik işler alarm merkezinde birlikte gösterilir; tekrarlılar sonraki olağan tarihlerinden ilerler.
+- **Ayarlar → Ajandayı TXT olarak aktar** çöp kutusu dışındaki hatırlatmaları, tekrarlarını, ön uyarıları, taşınan tarihleri ve bekleyen ertelemeleri okunabilir Türkçe metin olarak kaydeder. Tam geri yükleme için SQLite tam yedeğini kullan.
+- **Yedekten kurtar** veri dosyası açılmadığında başlangıçta sunulur. Yedek önce doğrulanır ve kayıt sayıları gösterilir. Onayla birlikte ayrı bir veritabanı etkinleştirilir. Önceki dosya ve SQLite yan dosyaları aynı konumda kalır. İlk açılışta geri dönen hatırlatmalar duraklatılmıştır.
+- Eski biçim 3 için ilk yükseltmede `Backups/Before-v4-….db` oluşturulur. 0.5.0'a dönmek gerekirse bu eski biçim kopyasını kullan. 0.6.0 ile oluşturulan tam yedekler not bağlantılarını ve kategori aralarını da taşır. JSON aktarımında başka bir veritabanındaki numaranın yanlış nota bağlanmaması için not bağlantısı aktarılmaz.
 
 ## Test ve destek sınırı
 

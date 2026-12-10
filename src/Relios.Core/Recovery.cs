@@ -54,6 +54,41 @@ public static class Recovery
     private sealed record Journal(int Version, string Id);
     private sealed record Preparation(int Version, string Id, string DatabaseName);
 
+    public static string ActiveDatabase(string folder)
+    {
+        string marker=Path.Combine(folder,"active-recovery.txt");
+        if(!File.Exists(marker))return Path.Combine(folder,"reminders.db");
+        string id=File.ReadAllText(marker).Trim();
+        if(!Guid.TryParseExact(id,"N",out var generation))throw new IOException("Kurtarılan veri konumu okunamadı.");
+        string path=Path.Combine(folder,"recovered-"+generation.ToString("N")+".db");
+        if(!File.Exists(path))throw new IOException("Kurtarılan veri dosyası bulunamadı. Bir tam yedek seç.");
+        return path;
+    }
+
+    public static string RescueTarget(string folder)=>Path.Combine(folder,"recovered-"+Guid.NewGuid().ToString("N")+".db");
+
+    // Publish a verified database under a fresh name. The damaged database and its WAL
+    // stay together, untouched. A crash before the atomic pointer switch keeps the old selection.
+    public static void ActivateRescue(PreparedRestore prepared)
+    {
+        string target=prepared.ActivePath;
+        if(prepared.Disposed||prepared.Consumed||!Regex.IsMatch(Path.GetFileName(target),@"^recovered-[0-9a-f]{32}\.db$") ||
+           File.Exists(target)||Hash(prepared.SnapshotPath,CancellationToken.None)!=prepared.Hash)
+            throw new IOException("Kurtarma kopyası doğrulanamadı.");
+        using(var source=Open(prepared.SnapshotPath,true))ValidateDatabase(source,CancellationToken.None);
+        string folder=Path.GetDirectoryName(target)!;
+        string temp=Path.Combine(folder,".active-"+prepared.Id+".tmp");
+        try
+        {
+            File.Move(prepared.SnapshotPath,target,false);
+            using(var f=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            { f.Write(System.Text.Encoding.ASCII.GetBytes(Path.GetFileNameWithoutExtension(target)[10..])); f.Flush(true); }
+            File.Move(temp,Path.Combine(folder,"active-recovery.txt"),true);
+            prepared.Consumed=true;
+        }
+        finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+
     public static PreparedRestore Prepare(string sourcePath, string activePath, DateTimeOffset now,
         TimeZoneInfo zone, CancellationToken token = default)
     {
@@ -83,24 +118,29 @@ public static class Recovery
             // The external source is only ever opened read-only.
             Store.CopyDatabase(sourcePath, incoming, token);
             using (var staged = Open(incoming, true)) sourceVersion = ValidateDatabase(staged, token).Version;
-            if (sourceVersion < 3)
-            {
-                token.ThrowIfCancellationRequested();
-                // Migration touches only this private copy; migration backups stay in its directory.
-                using var migrated = new Store(incoming);
-            }
+            token.ThrowIfCancellationRequested();
+            int overdue;
+            // Migration and the projected category returns operate only on this private copy.
+            using (var projected = new Store(incoming))
+                overdue = projected.CountOverdueAfterBreaks(now,zone,token);
             RestorePreview preview;
             using (var staged = Open(incoming, false))
             {
                 ConfigureWritable(staged);
                 var data = ValidateDatabase(staged, token);
-                var reminders = ReadReminders(staged, 3, token);
-                int overdue = reminders.Count(r => !r.Deleted && r.State == ReminderState.Active && r.Scheduled && Schedule.ToUtc(r.Due, zone) <= now);
+                var reminders = ReadReminders(staged, 5, token);
+                var active = reminders.Where(r => !r.Deleted && r.State == ReminderState.Active).ToList();
+                // Counts of active records and pending rows describe the original, unprojected snapshot.
                 preview = new RestorePreview(Path.GetFileName(sourcePath), modified, sourceVersion,
                     data.Reminders, data.Notes, data.ArchivedNotes, data.TrashedNotes, data.Pending,
-                    reminders.Count(r => !r.Deleted && r.State == ReminderState.Active), overdue);
+                    active.Count, overdue);
                 token.ThrowIfCancellationRequested();
                 using var tx = staged.BeginTransaction();
+                Execute(staged, $"""
+                    INSERT OR REPLACE INTO settings(key,value)
+                    SELECT '{Store.RestorePausePrefix}' || id, category FROM reminders
+                    WHERE state=0 AND deleted=0 AND repeat<>0 AND category IN (SELECT category FROM category_pauses);
+                    """, tx);
                 Execute(staged, "UPDATE reminders SET state=1 WHERE state=0;", tx);
                 Execute(staged, "DELETE FROM settings WHERE key='backup_last_success_utc';", tx);
                 using var command = staged.CreateCommand();
@@ -117,6 +157,7 @@ public static class Recovery
         }
         catch { DeletePreparedDirectory(directory); throw; }
     }
+
 
     public static RestoreResult Apply(PreparedRestore prepared, string activePath, CancellationToken token = default)
         => ApplyCore(prepared, activePath, token, null);
@@ -246,7 +287,7 @@ public static class Recovery
     private static SqliteConnection Open(string path, bool readOnly)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-        { DataSource = path, Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWrite, Pooling = false, DefaultTimeout = 3 }.ToString());
+        { DataSource = Store.DatabaseFileName(path), Vfs=Store.FileVfs, Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWrite, Pooling = false, DefaultTimeout = 3 }.ToString());
         try
         {
             connection.Open();
@@ -268,7 +309,7 @@ public static class Recovery
     {
         token.ThrowIfCancellationRequested();
         int version = Convert.ToInt32(Scalar(connection, "PRAGMA user_version;"), CultureInfo.InvariantCulture);
-        if (version > 3) throw new InvalidOperationException("Bu yedek daha yeni bir Relios sürümüne ait. Geri yüklemek için uyumlu sürümü kullan.");
+        if (version > 5) throw new InvalidOperationException("Bu yedek daha yeni bir Relios sürümüne ait. Geri yüklemek için uyumlu sürümü kullan.");
         if (version < 1) throw new InvalidOperationException("Seçilen dosya desteklenen bir Relios tam yedeği değil.");
         ValidateSchema(connection, version);
         using (var check = connection.CreateCommand())
@@ -300,6 +341,27 @@ public static class Recovery
                 if (version >= 3 && !rows.IsDBNull(5)) ReadUtc(rows.GetString(5));
                 pending = checked(pending + 1);
             }
+        }
+        if (version >= 4)
+        {
+            using(var cmd=connection.CreateCommand())
+            {
+                cmd.CommandText="SELECT occurrence,days,available_at,dismissed,shown_at FROM lead_alerts";
+                using var row=cmd.ExecuteReader();while(row.Read()){token.ThrowIfCancellationRequested();ReadWall(row.GetString(0));if(row.GetInt32(1) is <1 or >366)throw InvalidData();ReadUtc(row.GetString(2));ReadBoolean(row,3);if(!row.IsDBNull(4))ReadUtc(row.GetString(4));}
+            }
+            using(var cmd=connection.CreateCommand())
+            {
+                cmd.CommandText="SELECT category,start_day,resume_day FROM category_pauses";
+                using var row=cmd.ExecuteReader();while(row.Read()){var start=ReadWall(row.GetString(1));var resume=ReadWall(row.GetString(2));if(string.IsNullOrWhiteSpace(row.GetString(0))||row.GetString(0).Length>80||start.TimeOfDay!=TimeSpan.Zero||resume.TimeOfDay!=TimeSpan.Zero||resume<=start)throw InvalidData();}
+            }
+            if(version>=5)
+            {
+                using var cmd=connection.CreateCommand();
+                cmd.CommandText="SELECT started_at FROM category_pauses WHERE started_at IS NOT NULL";
+                using var rows=cmd.ExecuteReader();
+                while(rows.Read())ReadUtc(rows.GetString(0));
+            }
+            if(Count(connection,"SELECT COUNT(*) FROM pending WHERE moved NOT IN (0,1)")>0)throw InvalidData();
         }
         if (version >= 3)
         {
@@ -335,7 +397,7 @@ public static class Recovery
         if (Count(connection, "SELECT COUNT(*) FROM reminders WHERE length(title)>200 OR length(notes)>12000 OR length(category)>80 OR length(priority)>20;") > 0) throw InvalidData();
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT id,title,notes,category,priority,anchor,due,snooze,repeat,interval,sound,state,deleted" +
-            (version >= 2 ? ",scheduled,weekmask,end_date,pinned" : "") + (version >= 3 ? ",exceptions" : "") + " FROM reminders;";
+            (version >= 2 ? ",scheduled,weekmask,end_date,pinned" : "") + (version >= 3 ? ",exceptions" : "") + (version >= 4 ? ",after_completion,day_only,day_alert,lead_days,linked_note" : "") + " FROM reminders;";
         using var rows = command.ExecuteReader();
         var result = new List<Reminder>();
         while (rows.Read())
@@ -351,7 +413,8 @@ public static class Recovery
                 Repeat = (RepeatKind)rows.GetInt32(8), Interval = rows.GetInt32(9), Sound = ReadBoolean(rows, 10), State = state, Deleted = ReadBoolean(rows, 12),
                 Scheduled = version >= 2 ? ReadBoolean(rows, 13) : state != ReminderState.Completed,
                 WeekMask = version >= 2 ? rows.GetInt32(14) : 62, EndDate = version >= 2 && !rows.IsDBNull(15) ? ReadWall(rows.GetString(15)) : null,
-                Pinned = version >= 2 && ReadBoolean(rows, 16), Exceptions = version >= 3 ? rows.GetString(17) : ""
+                Pinned = version >= 2 && ReadBoolean(rows, 16), Exceptions = version >= 3 ? rows.GetString(17) : "",
+                AfterCompletion = version >= 4 && ReadBoolean(rows,18), DayOnly = version >= 4 && ReadBoolean(rows,19), DayAlert = version >= 4 && ReadBoolean(rows,20), LeadDays = version >= 4 ? rows.GetString(21) : "", LinkedNote = version >= 4 && !rows.IsDBNull(22) ? rows.GetInt64(22) : null
             });
         }
         return result;
@@ -380,6 +443,7 @@ public static class Recovery
         string reminders = "CREATE TABLE reminders(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT NOT NULL,notes TEXT NOT NULL,category TEXT NOT NULL,priority TEXT NOT NULL,anchor TEXT NOT NULL,due TEXT NOT NULL,snooze TEXT,repeat INTEGER NOT NULL,interval INTEGER NOT NULL CHECK(interval BETWEEN 1 AND 365),sound INTEGER NOT NULL,state INTEGER NOT NULL,deleted INTEGER NOT NULL DEFAULT 0";
         if (version >= 2) reminders += ",scheduled INTEGER NOT NULL DEFAULT 1,weekmask INTEGER NOT NULL DEFAULT 62,end_date TEXT,pinned INTEGER NOT NULL DEFAULT 0";
         if (version >= 3) reminders += ",exceptions TEXT NOT NULL DEFAULT ''";
+        if (version >= 4) reminders += ",after_completion INTEGER NOT NULL DEFAULT 0,day_only INTEGER NOT NULL DEFAULT 0,day_alert INTEGER NOT NULL DEFAULT 0,lead_days TEXT NOT NULL DEFAULT '',linked_note INTEGER REFERENCES notes(id) ON DELETE SET NULL";
         var result = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["reminders"] = reminders + ")",
@@ -388,7 +452,7 @@ public static class Recovery
         };
         if (version >= 2)
         {
-            result["pending"] = "CREATE TABLE pending(id INTEGER PRIMARY KEY AUTOINCREMENT,reminder_id INTEGER NOT NULL REFERENCES reminders(id) ON DELETE CASCADE,scheduled_wall TEXT NOT NULL,available_at TEXT NOT NULL,snoozed INTEGER NOT NULL DEFAULT 0" + (version >= 3 ? ",shown_at TEXT" : "") + ",UNIQUE(reminder_id,scheduled_wall))";
+            result["pending"] = "CREATE TABLE pending(id INTEGER PRIMARY KEY AUTOINCREMENT,reminder_id INTEGER NOT NULL REFERENCES reminders(id) ON DELETE CASCADE,scheduled_wall TEXT NOT NULL,available_at TEXT NOT NULL,snoozed INTEGER NOT NULL DEFAULT 0" + (version >= 3 ? ",shown_at TEXT" : "") + (version >= 4 ? ",moved INTEGER NOT NULL DEFAULT 0" : "") + ",UNIQUE(reminder_id,scheduled_wall))";
             result["pending_available"] = "CREATE INDEX pending_available ON pending(available_at)";
             result["reminder_due"] = "CREATE INDEX reminder_due ON reminders(state,deleted,scheduled,due)";
         }
@@ -396,6 +460,11 @@ public static class Recovery
         {
             result["notes"] = "CREATE TABLE notes(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT NOT NULL,content TEXT NOT NULL,search_text TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>=1),pinned INTEGER NOT NULL DEFAULT 0,archived INTEGER NOT NULL DEFAULT 0,deleted INTEGER NOT NULL DEFAULT 0)";
             result["notes_view"] = "CREATE INDEX notes_view ON notes(deleted,archived,pinned,updated_at)";
+        }
+        if (version >= 4)
+        {
+            result["lead_alerts"] = "CREATE TABLE lead_alerts(id INTEGER PRIMARY KEY AUTOINCREMENT,reminder_id INTEGER NOT NULL REFERENCES reminders(id) ON DELETE CASCADE,occurrence TEXT NOT NULL,days INTEGER NOT NULL,available_at TEXT NOT NULL,dismissed INTEGER NOT NULL DEFAULT 0,shown_at TEXT,UNIQUE(reminder_id,occurrence,days))";
+            result["category_pauses"] = "CREATE TABLE category_pauses(category TEXT PRIMARY KEY,start_day TEXT NOT NULL,resume_day TEXT NOT NULL"+(version>=5?",started_at TEXT":"")+")";
         }
         return result;
     }

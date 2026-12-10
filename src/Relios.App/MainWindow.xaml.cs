@@ -36,13 +36,16 @@ public partial class MainWindow:Window
     private DateTime lastDay=DateTime.Today;
     private DateTimeOffset lastRefresh=DateTimeOffset.MinValue;
     private readonly CultureInfo tr=CultureInfo.GetCultureInfo("tr-TR");
-    private sealed record Row(Reminder Item,string Title,string Details,string When,string RepeatText,string Status,Brush StatusBrush,DateTimeOffset? Next);
+    private sealed record Row(Reminder Item,string Title,string Details,string When,string RepeatText,string Status,Brush StatusBrush,OccurrenceTarget? Target)
+    {
+        public DateTimeOffset? Next=>Target?.At;
+    }
     private sealed record HistoryRow(string Title,string Action,string At);
 
     public MainWindow(Store s, bool enableServices = true, bool restored = false)
     {
         store=s;servicesEnabled=enableServices;InitializeComponent();
-        alarm=new AlarmWindow(AlarmActionRequested,store.Setting,(items,now)=>{if(store.RecordShown(items,now)>0)Interlocked.Exchange(ref snapshotDirty,1);});
+        alarm=new AlarmWindow(AlarmActionRequested,store.Setting,(items,now)=>{if(store.RecordShown(items,now)>0)Interlocked.Exchange(ref snapshotDirty,1);},openLinked:OpenLinked,undo:()=>{ShowMain();UndoClick(this,new RoutedEventArgs());},canUndo:()=>store.HasCompletionUndo);
         if(enableServices)
         {
         trayIcon=System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)??(System.Drawing.Icon)System.Drawing.SystemIcons.Application.Clone();
@@ -69,10 +72,11 @@ public partial class MainWindow:Window
     {
         if(e.Key==Key.N&&Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;Edit(null);}
         else if(e.Key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;SearchBox.Focus();}
-        else if(e.Key==Key.Z&&Keyboard.Modifiers==ModifierKeys.Control&&Keyboard.FocusedElement is not TextBoxBase&&undoBefore!=null){e.Handled=true;UndoClick(this,new RoutedEventArgs());}
+        else if(e.Key==Key.Z&&Keyboard.Modifiers==ModifierKeys.Control&&Keyboard.FocusedElement is not TextBoxBase&&(undoBefore!=null||store.HasCompletionUndo)){e.Handled=true;UndoClick(this,new RoutedEventArgs());}
     }
     private void ClockChanged(object? sender,EventArgs e){TimeZoneInfo.ClearCachedData();Interlocked.Exchange(ref snapshotDirty,1);worker?.Wake();}
     private void PowerChanged(object sender,PowerModeChangedEventArgs e){if(e.Mode==PowerModes.Resume){TimeZoneInfo.ClearCachedData();Interlocked.Exchange(ref snapshotDirty,1);worker?.Wake();}}
+    private bool CanEndSession => !busy || OwnedWindows.OfType<SettingsWindow>().Any(window=>window.CanEndSession);
     private void SessionEnding(object sender,SessionEndingCancelEventArgs e){ExitApp(true);if(!exiting)e.Cancel=true;}
     private void WorkerError(Exception ex)
     {
@@ -98,19 +102,15 @@ public partial class MainWindow:Window
         }));
     }
     private void Reload(){snapshot=store.Snapshot();Refresh();}
-    private DateTimeOffset? Next(Reminder r,Dictionary<long,DateTimeOffset> pending,TimeZoneInfo zone)
-    {
-        DateTimeOffset? n=r.Scheduled?Schedule.ToUtc(r.Due,zone):null;
-        if(pending.TryGetValue(r.Id,out var p)&&(n==null||p<n.Value))n=p;
-        return n;
-    }
     private void Refresh()
     {
         if(!ready||exiting)return;
         var selected=Selected?.Id;var now=DateTimeOffset.UtcNow;var zone=TimeZoneInfo.Local;
         var q=SearchBox.Text.Trim();SearchHint.Visibility=q.Length==0?Visibility.Visible:Visibility.Collapsed;
-        var pending=snapshot.Pending.GroupBy(p=>p.ReminderId).ToDictionary(g=>g.Key,g=>g.Min(p=>p.AvailableAt));
-        var snoozedIds=snapshot.Pending.Where(p=>p.Snoozed&&p.AvailableAt>now).Select(p=>p.ReminderId).ToHashSet();
+        var pending=snapshot.Pending.ToLookup(p=>p.ReminderId);
+        var today=TimeZoneInfo.ConvertTime(now,zone).Date;
+        var pausedCategories=store.CategoryPauses().ToDictionary(x=>x.Category,x=>x.Resume);
+        var snoozedIds=snapshot.Pending.Where(p=>p.Snoozed&&p.AvailableAt>now).Select(p=>p.Id).ToHashSet();
         if(view=="History"){
             TaskList.Visibility=Visibility.Collapsed;HistoryList.Visibility=Visibility.Visible;TaskColumns.Visibility=Visibility.Collapsed;Actions.Visibility=Visibility.Collapsed;EmptyState.Visibility=Visibility.Collapsed;
             var h=store.History().Where(x=>q.Length==0||tr.CompareInfo.IndexOf(x.Title,q,CompareOptions.IgnoreCase)>=0).Select(x=>new HistoryRow(x.Title,x.Action,x.At.ToLocalTime().ToString("dd.MM.yyyy HH:mm",tr))).ToList();
@@ -118,23 +118,26 @@ public partial class MainWindow:Window
         }else{
             TaskList.Visibility=Visibility.Visible;HistoryList.Visibility=Visibility.Collapsed;TaskColumns.Visibility=Visibility.Visible;
             var all=snapshot.Reminders.Where(r=>view=="Trash"?r.Deleted:!r.Deleted).Select(r=>{
-                var next=Next(r,pending,zone);bool due=r.State==ReminderState.Active&&next.HasValue&&next.Value<=now;
-                bool snoozed=snoozedIds.Contains(r.Id);
-                string status=r.Deleted?"Silindi":r.State==ReminderState.Completed?"Tamamlandı":r.State==ReminderState.Paused?"Duraklatıldı":due?"Gecikti":snoozed?"Ertelendi":"Bekliyor";
-                string color=r.Deleted||r.State==ReminderState.Paused?"Muted":r.State==ReminderState.Completed?"Good":due?"Bad":snoozed?"Warn":"Accent";
-                return new Row(r,r.Title,r.Category+" · "+r.Priority+(r.Notes.Length>0?" · "+r.Notes.Replace('\n',' '):""),(next??Schedule.ToUtc(r.Due,zone)).ToLocalTime().ToString("dd.MM.yyyy HH:mm",tr),Schedule.RepeatLabel(r),status,BrushFor(color),next);
+                var target=OccurrenceTarget.First(r,pending[r.Id],zone,view=="Today"?today:null);
+                var next=target?.At;bool due=r.State==ReminderState.Active&&next.HasValue&&next.Value<=now;
+                bool snoozed=target?.PendingId is long pendingId && snoozedIds.Contains(pendingId);
+                bool todayTask=r.DayOnly && next?.LocalDateTime.Date==today && (!r.DayAlert || !due) && !snoozed;
+                bool categoryPaused=pausedCategories.TryGetValue(r.Category,out var resume);
+                string status=r.Deleted?"Silindi":r.State==ReminderState.Completed?"Tamamlandı":r.State==ReminderState.Paused?"Duraklatıldı":categoryPaused?"Ara · "+resume.ToString("dd.MM"):todayTask?"Bugün":due?"Gecikti":snoozed?"Ertelendi":r.DayOnly?"Günlük iş":"Bekliyor";
+                string color=r.Deleted||r.State==ReminderState.Paused||categoryPaused?"Muted":r.State==ReminderState.Completed?"Good":due&&!todayTask?"Bad":snoozed?"Warn":"Accent";
+                return new Row(r,r.Title,r.Category+" · "+r.Priority+(r.Notes.Length>0?" · "+r.Notes.Replace('\n',' '):""),(next??Schedule.ToUtc(r.Due,zone)).ToLocalTime().ToString(r.DayOnly&&!r.DayAlert?"dd.MM.yyyy":"dd.MM.yyyy HH:mm",tr),Schedule.RepeatLabel(r),status,BrushFor(color),target);
             });
             IEnumerable<Row> filtered=view switch{
-                "Today"=>all.Where(x=>x.Item.State==ReminderState.Active&&x.Next?.ToLocalTime().Date==DateTime.Today),
+                "Today"=>all.Where(x=>x.Item.State==ReminderState.Active&&x.Target!=null),
                 "Upcoming"=>all.Where(x=>x.Item.State==ReminderState.Active&&x.Next.HasValue&&x.Next.Value>now),
-                "Overdue"=>all.Where(x=>x.Item.State==ReminderState.Active&&x.Next.HasValue&&x.Next.Value<=now),
+                "Overdue"=>all.Where(x=>x.Item.State==ReminderState.Active&&x.Next.HasValue&&x.Next.Value<=now&&(!x.Item.DayOnly||x.Item.DayAlert||x.Next.Value.LocalDateTime.Date<DateTime.Today)),
                 "Paused"=>all.Where(x=>x.Item.State==ReminderState.Paused),"Done"=>all.Where(x=>x.Item.State==ReminderState.Completed),"All"=>all.Where(x=>x.Item.State!=ReminderState.Completed),_=>all};
             if(q.Length>0)filtered=filtered.Where(x=>tr.CompareInfo.IndexOf(x.Title+" "+x.Details,q,CompareOptions.IgnoreCase)>=0);
             var rows=filtered.OrderByDescending(x=>x.Item.Pinned).ThenBy(x=>x.Item.State==ReminderState.Active?0:1).ThenBy(x=>x.Next??DateTimeOffset.MaxValue).ToList();
             TaskList.ItemsSource=rows;if(selected.HasValue)TaskList.SelectedItem=rows.FirstOrDefault(x=>x.Item.Id==selected);
             CountText.Text=$"{rows.Count} hatırlatma";EmptyState.Visibility=rows.Count==0?Visibility.Visible:Visibility.Collapsed;
         }
-        var nextDue=snapshot.Reminders.Where(r=>!r.Deleted&&r.State==ReminderState.Active).Select(r=>Next(r,pending,zone)).Where(n=>n.HasValue).OrderBy(n=>n).FirstOrDefault();
+        var nextDue=snapshot.Reminders.Where(r=>!r.Deleted&&r.State==ReminderState.Active&&(!r.DayOnly||r.DayAlert)&&!pausedCategories.ContainsKey(r.Category)).Select(r=>OccurrenceTarget.First(r,pending[r.Id],zone)?.At).Where(n=>n.HasValue).OrderBy(n=>n).FirstOrDefault();
         NextText.Text=nextDue==null?"Planlanmış alarm yok":"Sıradaki: "+nextDue.Value.ToLocalTime().ToString("dd.MM HH:mm",tr);SelectionChanged(this,null!);
     }
     private void SelectNav()
@@ -148,10 +151,12 @@ public partial class MainWindow:Window
     private void SearchChanged(object sender,TextChangedEventArgs e){if(ready)Guard(Refresh);}
     private void SelectionChanged(object sender,SelectionChangedEventArgs e)
     {
-        if(!ready)return;UndoButton.IsEnabled=undoBefore!=null;var r=Selected;bool trash=view=="Trash";
-        Actions.Visibility=view!="History"&&(r!=null||undoBefore!=null)?Visibility.Visible:Visibility.Collapsed;
+        if(!ready)return;UndoButton.IsEnabled=undoBefore!=null||store.HasCompletionUndo;var r=Selected;bool trash=view=="Trash";
+        Actions.Visibility=view!="History"&&(r!=null||undoBefore!=null||store.HasCompletionUndo)?Visibility.Visible:Visibility.Collapsed;
         EditButton.Visibility=DuplicateButton.Visibility=DoneButton.Visibility=PauseButton.Visibility=DeleteButton.Visibility=trash?Visibility.Collapsed:Visibility.Visible;RestoreButton.Visibility=PurgeButton.Visibility=trash?Visibility.Visible:Visibility.Collapsed;
         EditButton.IsEnabled=DuplicateButton.IsEnabled=DeleteButton.IsEnabled=RestoreButton.IsEnabled=PurgeButton.IsEnabled=r!=null;
+        MoveButton.Visibility=!trash && r is {State:ReminderState.Active} && TaskList.SelectedItem is Row {Target:not null}?Visibility.Visible:Visibility.Collapsed;
+        LinkedButton.Visibility=!trash && r?.LinkedNote!=null?Visibility.Visible:Visibility.Collapsed;
         DoneButton.IsEnabled=r?.State==ReminderState.Active;PauseButton.IsEnabled=r!=null&&r.State!=ReminderState.Completed;PauseButton.Content=r?.State==ReminderState.Paused?"Etkinleştir":"Duraklat";
     }
     private void NewClick(object sender,RoutedEventArgs e)=>Edit(null);
@@ -165,21 +170,22 @@ public partial class MainWindow:Window
     private void Edit(Reminder? item, Reminder? template = null, bool duplicate = false)
     {
         if(busy||exiting)return;busy=true;
-        try{var dlg=new EditorWindow(item,(r,reset)=>{store.Save(r,item==null?"Oluşturuldu":"Düzenlendi",item,reset);ClearUndo();view="All";SelectNav();Reload();worker?.Wake();return true;},template,duplicate){Owner=this};dlg.ShowDialog();}
+        try{var dlg=new EditorWindow(item,(r,reset)=>{store.Save(r,item==null?"Oluşturuldu":"Düzenlendi",item,reset);ClearUndo();view="All";SelectNav();Reload();worker?.Wake();return true;},template,duplicate,store.NoteChoices()){Owner=this};dlg.ShowDialog();}
         catch(Exception ex){ShowError(ex);}finally{busy=false;}
     }
-    private void DoneClick(object sender,RoutedEventArgs e)=>Mutate(r=>{store.Finish(r.Id,false,DateTimeOffset.UtcNow,TimeZoneInfo.Local);ClearUndo();});
+    private void DoneClick(object sender,RoutedEventArgs e)=>Mutate(r=>{store.Finish(r.Id,false,DateTimeOffset.UtcNow,TimeZoneInfo.Local,((Row)TaskList.SelectedItem).Target);undoBefore=null;undoAfter=null;});
     private void PauseClick(object sender,RoutedEventArgs e)=>Mutate(r=>TrackStateChange(r,r.State==ReminderState.Paused?ReminderState.Active:ReminderState.Paused));
     private void DeleteClick(object sender,RoutedEventArgs e)=>Mutate(r=>TrackStateChange(r,r.State,true));
     private void RestoreClick(object sender,RoutedEventArgs e)=>Mutate(r=>TrackStateChange(r,r.State,false));
     private void PurgeClick(object sender,RoutedEventArgs e){if(Selected is {} r&&MessageBox.Show(this,"Bu hatırlatma kalıcı olarak silinsin mi?","Kalıcı sil",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes)Mutate(x=>{store.Purge(x.Id);ClearUndo();});}
-    private void ClearUndo(){undoBefore=null;undoAfter=null;UndoButton.IsEnabled=false;}
+    private void ClearUndo(){store.ForgetCompletion();undoBefore=null;undoAfter=null;UndoButton.IsEnabled=false;}
     private void TrackStateChange(Reminder reminder,ReminderState state,bool? deleted=null)
     {
         var change=store.ChangeState(reminder.Id,state,deleted,expected:reminder);
-        undoBefore=change.Before;undoAfter=change.After;UndoButton.IsEnabled=true;
+        store.ForgetCompletion();undoBefore=change.Before;undoAfter=change.After;UndoButton.IsEnabled=true;
     }
     private void UndoClick(object sender,RoutedEventArgs e)=>Guard(()=>{
+        if(store.HasCompletionUndo){store.UndoCompletion();Reload();worker?.Wake();return;}
         if(undoBefore==null||undoAfter==null)return;
         store.UndoState(undoBefore,undoAfter);ClearUndo();Reload();worker?.Wake();
     });
@@ -197,23 +203,38 @@ public partial class MainWindow:Window
             if(MessageBox.Show(notesWindow!,"Bu not uzun. Hatırlatmaya ilk 12.000 karakter kopyalansın mı? Not defterindeki tam metin korunur.","Nottan hatırlatma",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             content=content[..12000];
         }
-        ShowMain();Edit(null,new Reminder{Title=note.Title,Notes=content,Anchor=DateTime.Now.AddMinutes(10)});
+        ShowMain();Edit(null,new Reminder{Title=note.Title,Notes=content,LinkedNote=note.Id,Anchor=DateTime.Now.AddMinutes(10)});
     }
     private void Mutate(Action<Reminder> a){if(!busy&&Selected is {} r)Guard(()=>{a(r);Reload();worker?.Wake();});}
     private void Guard(Action a){try{a();}catch(Exception ex){ShowError(ex);}}
     private void ShowError(Exception ex){App.Log(ex);MessageBox.Show(this,"İşlem tamamlanamadı.\n\n"+ex.Message,"Relios Reminder",MessageBoxButton.OK,MessageBoxImage.Error);}
-    private bool AlarmActionRequested(PendingAlarm p,AlarmAction a,DateTimeOffset? until){store.Act(p.Id,a,DateTimeOffset.UtcNow,until);ClearUndo();Reload();worker?.Wake();return true;}
-    private void TestClick(object sender,RoutedEventArgs e)=>Guard(()=>{
-        if(testAlarm!=null){testAlarm.Reveal();return;}
-        var w=new AlarmWindow((_,_,_)=>{Dispatcher.BeginInvoke(new Action(()=>{if(testAlarm!=null){testAlarm.CloseForExit();testAlarm=null;}}));return true;},store.Setting);
-        testAlarm=w;w.Update(new(){new PendingAlarm(-1,-1,"Test alarmı","Bu bir testtir; hatırlatma veya geçmiş kaydı oluşturmaz.","Test","Normal",DateTime.Now,DateTimeOffset.UtcNow,true,false)});w.Reveal();
-    });
+    private bool AlarmActionRequested(PendingAlarm p,AlarmAction a,DateTimeOffset? until)
+    {
+        try
+        {
+            store.Act(p.Id,a,DateTimeOffset.UtcNow,until,expected:p,requireReady:true);
+            undoBefore=null;undoAfter=null;Reload();
+            return true;
+        }
+        finally { worker?.Wake(); }
+    }
+    private void TestClick(object sender,RoutedEventArgs e)=>Guard(()=>OpenTestAlarm());
+    internal void OpenTestAlarm(Func<IAlarmSoundPlayback>? soundPlaybackFactory = null)
+    {
+        testAlarm ??= new AlarmWindow((_,_,_) =>
+        {
+            Dispatcher.BeginInvoke(new Action(() => { testAlarm?.CloseForExit(); testAlarm = null; }));
+            return true;
+        }, store.Setting, soundPlaybackFactory: soundPlaybackFactory);
+        testAlarm.ShowTestAlarm();
+    }
     private async void SettingsClick(object sender,RoutedEventArgs e)
     {
         if(busy||exiting)return;busy=true;
         try
         {
             var settings=new SettingsWindow(store){Owner=this};settings.ShowDialog();
+            if(exiting)return;
             if(settings.RestoreRequest is {} prepared)
             {
                 using(prepared)await RestoreDatabase(prepared);
@@ -287,11 +308,15 @@ public partial class MainWindow:Window
     private void OnClosing(object? sender,CancelEventArgs e){if(exiting)return;e.Cancel=true;Hide();}
     private void ExitApp(bool sessionEnding)
     {
-        if(exiting)return;
-        if(busy)return;
-        if(!sessionEnding&&MessageBox.Show("Çıkış yaparsan program yeniden açılana kadar alarm veremez. Çıkılsın mı?","Relios Reminder",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        if(notesWindow!=null&&!notesWindow.TrySavePending()){notesWindow.Show();notesWindow.Activate();return;}
-        CloseResources();store.Dispose();Application.Current.Shutdown();
+        if(!sessionEnding && (busy || MessageBox.Show("Çıkış yaparsan program yeniden açılana kadar alarm veremez. Çıkılsın mı?","Relios Reminder",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes))return;
+        if(TryPrepareExit())Application.Current.Shutdown();
+    }
+    internal bool TryPrepareExit()
+    {
+        if(exiting)return true;
+        if(!CanEndSession)return false;
+        if(notesWindow!=null&&!notesWindow.TrySavePending()){notesWindow.Show();notesWindow.Activate();return false;}
+        CloseResources();store.Dispose();return true;
     }
     private void CloseResources()
     {

@@ -2,7 +2,7 @@
 
 Çevrimdışı çalışan, Türkçe arayüzlü Windows hatırlatma uygulaması ve sade not defteri.
 
-**Sürüm: 0.5.0 aday.** Windows derleme ve test sonuçları [Actions](https://github.com/soilespubgmobile/Relios-Reminder/actions/workflows/windows-ci.yml) sayfasında, çalıştırılan kaynak değişikliğiyle birlikte görülebilir. Bu sürüm için gerçek C# ve WPF sonuçları ancak ilgili çalışmanın raporlarıyla doğrulanır; önceki sürümün başarılı sonucu yeni kaynak değişikliğine taşınmaz.
+**Sürüm 0.6.7 · Windows x64.** Tamamlamaya bağlı tekrar, tek tarihi taşıma, gün bazlı ön uyarılar, tamamlamayı geri alma, gün içinde işler, not bağlantısı, kategoriye ara verme, Türkçe TXT ajanda ve açılışta yedekten kurtarma içerir. Eski veri dosyaları ilk açılışta yedeklenerek yükseltilir. Yerel Windows derlemesi test raporlarını `artifacts/` altına yazar. GitHub üzerinden yürütülen derlemelerin sonuçları [Actions](https://github.com/soilespubgmobile/Relios-Reminder/actions/workflows/windows-ci.yml) sayfasındadır. Raporu değerlendirirken kaynak sürümü ve EXE’nin SHA-256 özetini karşılaştır.
 
 ## Kapsam
 
@@ -16,7 +16,7 @@
 - İçerik önizlemeli tam yedek geri yükleme; işlem öncesi güncel verinin korunması, eski yedeklerin ayrı kopyada dönüştürülmesi ve geri yüklenen etkin hatırlatmaların duraklatılması.
 - JSON içe aktarmada yeni, aynı ve içeriği farklı kayıtların önizlemesi; açık tercih olmadan farklı içeriklerin aktarılmaması.
 - Hatırlatmayı düzenlenebilir yeni taslak olarak çoğaltma; ikinci açılışta çalışan pencereyi öne getirme.
-- Duraklatma/silme/geri yükleme için güvenli tek adım geri alma; sınırlı işlem geçmişi.
+- Tamamlama/duraklatma/silme/geri yükleme için güvenli tek adım geri alma; sınırlı işlem geçmişi.
 - Tutarlı renkler, vektör simgeler, sade liste ve bağlamsal işlemler; beş görünüm seçeneği, klavye odağı ve sistem yüksek karşıtlık desteği.
 - Tek EXE dağıtımı; gömülü çalışma zamanı, SQLite ve alarm sesi, ayrı .NET kurulumu gerektirmez.
 

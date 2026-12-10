@@ -41,6 +41,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Source verification failed.' }
       - name: Build, run core tests, verify isolated single EXE
         run: ./Build-Windows.ps1 -Runtime win-x64
+      - name: Test published EXE in an AppContainer without network capabilities
+        run: |
+          $ram = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
+          "Runner $env:RUNNER_OS $env:RUNNER_ARCH, $([Environment]::ProcessorCount) logical CPUs, $([Math]::Round($ram/1GB,1)) GiB RAM"
+          python tools/test_offline_windows.py dist/Relios-win-x64/ReliosReminder.exe artifacts/wpf-offline-win-x64.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Offline EXE checks failed.' }
       - name: Preserve test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -87,7 +87,7 @@ public sealed partial class Store
         {
             using(var reserve=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
             using(var source=ReadOnlyConnection(sourcePath))
-            using(var destination=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=temporary,Pooling=false,Cache=SqliteCacheMode.Private,DefaultTimeout=1}.ToString()))
+            using(var destination=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=DatabaseFileName(temporary),Vfs=FileVfs,Pooling=false,Cache=SqliteCacheMode.Private,DefaultTimeout=1}.ToString()))
             {
                 source.Open();destination.Open();
                 using(var options=destination.CreateCommand())
@@ -148,7 +148,7 @@ public sealed partial class Store
 
     private static SqliteException SqliteBackupError(int code)=>new("Yedekleme veritabanı işlemi tamamlanamadı ("+code.ToString(CultureInfo.InvariantCulture)+").",code);
     private static SqliteConnection ReadOnlyConnection(string path)=>new(new SqliteConnectionStringBuilder
-        {DataSource=Path.GetFullPath(path),Mode=SqliteOpenMode.ReadOnly,Cache=SqliteCacheMode.Private,Pooling=false,DefaultTimeout=1}.ToString());
+        {DataSource=DatabaseFileName(path),Vfs=FileVfs,Mode=SqliteOpenMode.ReadOnly,Cache=SqliteCacheMode.Private,Pooling=false,DefaultTimeout=1}.ToString());
 
     private static void VerifySnapshot(SqliteConnection connection,CancellationToken token)
     {

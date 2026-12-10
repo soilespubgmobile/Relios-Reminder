@@ -28,6 +28,12 @@ internal sealed class SettingsWindow : Window
     private bool previewPlaying, previewClosed;
     private bool operationRunning, closeAfterOperation;
     private CancellationTokenSource? operationStop;
+    private object?[] savedFields;
+    private readonly bool? savedStartup;
+    private object?[] PreferenceFields() => [theme.SelectedItem,alarmTone.SelectedValue,volume.Text,repeat.Text,
+        start.Text,end.Text,sound.IsChecked,topmost.IsChecked,quiet.IsChecked,critical.IsChecked,autoBackup.IsChecked];
+    internal bool CanEndSession => IsEnabled && OwnedWindows.Count==0 && !operationRunning && RestoreRequest is null &&
+        startup.IsChecked==savedStartup && savedFields.SequenceEqual(PreferenceFields());
     internal PreparedRestore? RestoreRequest { get; private set; }
     private const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue="ReliosReminder";
@@ -76,6 +82,10 @@ internal sealed class SettingsWindow : Window
         p.Children.Add(Ui.Text("Program verileri",19,"Fg",true));p.Children.Add(Ui.Text("Tam yedek, hatırlatmalarını, notlarını, bekleyen alarmlarını ve ayarlarını birlikte korur.",12,"Muted"));
         autoBackup=Ui.Check("Günlük otomatik Relios veri yedeği (son 30 yedek)",store.Setting("auto_backup","1")=="1");p.Children.Add(autoBackup);
         backupStatus=Ui.Text("",12,"Muted");p.Children.Add(backupStatus);RefreshBackupStatus();
+        var planning=new WrapPanel();
+        planning.Children.Add(Ui.Button("Kategoriye ara ver",PauseCategory));
+        planning.Children.Add(Ui.Button("Ajandayı TXT olarak aktar",ExportAgenda));
+        p.Children.Add(planning);
         var data=new WrapPanel();data.Children.Add(Ui.Button("Tam veri yedeği",Backup));data.Children.Add(Ui.Button("Yedekten geri yükle",RestoreBackup));data.Children.Add(Ui.Button("JSON dışa aktar",Export));data.Children.Add(Ui.Button("JSON içe aktar",Import));data.Children.Add(Ui.Button("Kayıtları doğrula",Integrity));data.Children.Add(Ui.Button("Tanılama raporu",Diagnostics));p.Children.Add(data);
         p.Children.Add(Ui.Text("JSON aktarımı hatırlatma tanımlarını taşır; notlar, bekleyen alarmlar, ayarlar ve geçmiş tam veri yedeğinde bulunur. İçe aktarılan görevler yanlış alarm vermemesi için duraklatılır.",12,"Muted"));
         Content=Ui.Scroll(p);
@@ -90,6 +100,8 @@ internal sealed class SettingsWindow : Window
             e.Cancel=true;closeAfterOperation=true;operationStop?.Cancel();
             result.Text="İşlemin güvenli biçimde durması bekleniyor…";
         };
+        savedStartup=startup.IsChecked;
+        savedFields=PreferenceFields();
         Closed+=(_,_)=>DisposePreview();
     }
     private AlarmTone SelectedTone=>alarmTone.SelectedItem as AlarmTone ?? AlarmTones.All.First(x=>x.Id==AlarmTones.DefaultId);
@@ -137,6 +149,46 @@ internal sealed class SettingsWindow : Window
             PreviewMessage("Ses önizlemesi çalınamadı. Ses çıkışını kontrol et.",true);
         }
     }
+    private void ExportAgenda()
+    {
+        try
+        {
+            var dialog=new SaveFileDialog{FileName="Relios-Ajanda-"+DateTime.Today.ToString("yyyy-MM-dd"),DefaultExt=".txt",Filter="Metin (*.txt)|*.txt"};
+            if(dialog.ShowDialog(this)!=true)return;
+            var text=store.AgendaText();
+            var temp=Path.Combine(Path.GetDirectoryName(dialog.FileName)!,".Relios-"+Guid.NewGuid().ToString("N")+".tmp");
+            try{File.WriteAllText(temp,text,new UTF8Encoding(true));File.Move(temp,dialog.FileName,true);}
+            finally{if(File.Exists(temp))File.Delete(temp);}
+            result.Text="Ajanda kaydedildi.";
+        }catch(Exception ex){result.Text=ex.Message;}
+    }
+
+    private void PauseCategory()
+    {
+        var records=store.Load().Where(r=>!r.Deleted&&r.State==ReminderState.Active).ToList();
+        var pauses=store.CategoryPauses();
+        var names=records.Select(r=>r.Category).Concat(pauses.Select(p=>p.Category)).Distinct().OrderBy(c=>c).ToArray();
+        if(names.Length==0){result.Text="Ara verilecek etkin kategori bulunamadı.";return;}
+        var dialog=new Window{Owner=this};Ui.Window(dialog,"Kategoriye ara ver",490,480);
+        var body=Ui.Body("Kategoriye ara ver","Seçtiğin dönüş gününde alarmlar yeniden başlar. Kaçan tek seferlik işler kalır; tekrarlı işler kendi düzenine döner.");
+        var category=Ui.Choice(names,names[0]);Ui.Field(body,"Kategori",category);
+        var date=Ui.Input("",10);Ui.Field(body,"Dönüş günü · GG.AA.YYYY",date);
+        var preview=Ui.Text("");body.Children.Add(preview);
+        void Describe()
+        {
+            var name=Ui.Selected(category);
+            var active=pauses.FirstOrDefault(p=>p.Category==name);
+            date.Text=(active?.Resume??DateTime.Today.AddDays(1)).ToString("dd.MM.yyyy");
+            preview.Text=(active==null?"":"Ara verildi · ")+string.Join(", ",records.Where(r=>r.Category==name).Select(r=>r.Title));
+        }
+        category.SelectionChanged+=(_,_)=>Describe();Describe();
+        body.Children.Add(Ui.Button("Dönüş gününü kaydet",()=>
+        {
+            try{store.PauseCategory(Ui.Selected(category),Ui.ParseDate(date.Text),DateTimeOffset.UtcNow,TimeZoneInfo.Local);dialog.DialogResult=true;}
+            catch(Exception ex){preview.Text=ex.Message;}
+        },true));body.Children.Add(Ui.Button("Vazgeç",dialog.Close));dialog.Content=Ui.Scroll(body);dialog.ShowDialog();
+    }
+
     private void PreviewFailed(Exception ex)
     {
         if(!previewPlaying||previewClosed)return;
@@ -251,23 +303,15 @@ internal sealed class SettingsWindow : Window
         if(d.ShowDialog(this)!=true)return;EnsureNewFile(d.FileName);
         DataOperation("Hatırlatmalar dışa aktarılıyor…",async token=>
         {
-            await Task.Run(()=>WriteTextNew(d.FileName,store.ExportJson(),token),token);result.Text="Hatırlatmalar dışa aktarıldı.";
+            await Task.Run(()=>WriteNewFile(d.FileName,token,stream=>store.WriteJson(stream,token)),token);result.Text="Hatırlatmalar dışa aktarıldı.";
         });
     });
     private void Import()=>Safe(()=>
     {
         var d=new OpenFileDialog{Filter="JSON (*.json)|*.json",CheckFileExists=true};if(d.ShowDialog(this)!=true)return;
-        if(new FileInfo(d.FileName).Length>32*1024*1024)throw new ArgumentException("Aktarım dosyası çok büyük.");
         DataOperation("Aktarım önizlemesi hazırlanıyor…",async token=>
         {
-            string json;
-            using(var stream=new FileStream(d.FileName,FileMode.Open,FileAccess.Read,FileShare.Read,4096,FileOptions.Asynchronous|FileOptions.SequentialScan))
-            {
-                if(stream.Length>32*1024*1024)throw new ArgumentException("Aktarım dosyası çok büyük.");
-                using var reader=new StreamReader(stream,Encoding.UTF8,true);
-                json=await reader.ReadToEndAsync(token);
-            }
-            var preview=await Task.Run(()=>store.PreviewImport(json),token);token.ThrowIfCancellationRequested();
+            var preview=await store.PreviewImportFileAsync(d.FileName,token);token.ThrowIfCancellationRequested();
             var dialog=new ImportWindow(store,preview){Owner=this};
             if(dialog.ShowDialog()==true && dialog.Result is {} imported)
                 result.Text=$"{imported.Added} kayıt duraklatılmış olarak eklendi. {imported.IdenticalSkipped} aynı kayıt ve {imported.ConflictsSkipped} farklı içerikli kayıt eklenmedi.";
@@ -276,6 +320,14 @@ internal sealed class SettingsWindow : Window
     });
     private static void WriteTextNew(string path,string text,CancellationToken token)
     {
+        WriteNewFile(path,token,stream=>
+        {
+            using var writer=new StreamWriter(stream,new UTF8Encoding(false),4096,leaveOpen:true);
+            for(int offset=0;offset<text.Length;offset+=4096){token.ThrowIfCancellationRequested();writer.Write(text.AsSpan(offset,Math.Min(4096,text.Length-offset)));}
+        });
+    }
+    private static void WriteNewFile(string path,CancellationToken token,Action<FileStream> write)
+    {
         path=Path.GetFullPath(path);EnsureNewFile(path);
         string temporary=Path.Combine(Path.GetDirectoryName(path)!,".Relios-export-"+Guid.NewGuid().ToString("N")+".tmp");
         try
@@ -283,9 +335,8 @@ internal sealed class SettingsWindow : Window
             token.ThrowIfCancellationRequested();
             using(var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
             {
-                using var writer=new StreamWriter(stream,new UTF8Encoding(false),4096,leaveOpen:true);
-                for(int offset=0;offset<text.Length;offset+=4096){token.ThrowIfCancellationRequested();writer.Write(text.AsSpan(offset,Math.Min(4096,text.Length-offset)));}
-                writer.Flush();stream.Flush(true);
+                write(stream);
+                stream.Flush(true);
             }
             token.ThrowIfCancellationRequested();File.Move(temporary,path,false);
         }
@@ -306,6 +357,7 @@ internal sealed class SettingsWindow : Window
         topmost.IsChecked=store.Setting("topmost","1")=="1";quiet.IsChecked=store.Setting("quiet_enabled","0")=="1";
         start.Text=store.Setting("quiet_start","22:00");end.Text=store.Setting("quiet_end","08:00");
         critical.IsChecked=store.Setting("critical_override","0")=="1";autoBackup.IsChecked=store.Setting("auto_backup","1")=="1";
+        savedFields=PreferenceFields();
         result.Text="Varsayılan ayarlar uygulandı.";
     });
     private void Diagnostics()=>Safe(()=>{

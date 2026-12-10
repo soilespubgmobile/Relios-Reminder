@@ -48,7 +48,7 @@ def xml_check():
     for f in list(root.rglob('*.csproj'))+list(root.rglob('*.xaml')):ET.parse(f)
 
 def xaml_handlers():
-    x=(app/'MainWindow.xaml').read_text(encoding='utf-8'); code=(app/'MainWindow.xaml.cs').read_text(encoding='utf-8')
+    x=(app/'MainWindow.xaml').read_text(encoding='utf-8'); code='\n'.join(f.read_text(encoding='utf-8') for f in app.glob('MainWindow*.cs'))
     for h in re.findall(r'(?:Click|Closing|TextChanged|SelectionChanged|MouseDoubleClick)="([A-Za-z][A-Za-z0-9_]*)"',x):assert re.search(r'\b'+h+r'\s*\(',code),h
     keys=set(re.findall(r'x:Key="(\w+)"',(app/'App.xaml').read_text(encoding='utf-8')))
     for f in list(app.glob('*.xaml')):
@@ -124,8 +124,15 @@ def crash_check():
         db=sqlite3.connect(p);expect(db.execute('SELECT scheduled FROM reminders').fetchone()[0],1);expect(db.execute('PRAGMA integrity_check').fetchone()[0],'ok');db.close()
 
 def offline_check():
+    network_apis = re.compile(
+        r'\b(?:System\s*\.\s*Net|Windows\s*\.\s*Networking|HttpClient|HttpWebRequest|WebClient|'
+        r'WebRequest|TcpClient|TcpListener|UdpClient|ClientWebSocket|WebView2|WinHttp|WinInet|'
+        r'WSAStartup|ws2_32|urlmon|WinHttpOpen|InternetOpen|URLDownloadToFile)\b',
+        re.IGNORECASE)
     for f in root.glob('src/**/*.cs'):
-        assert not re.search(r'\b(HttpClient|WebClient|TcpClient|UdpClient|WebView2)\b',f.read_text(encoding='utf-8')),f
+        if 'obj' in f.parts or 'bin' in f.parts:
+            continue
+        assert not network_apis.search(f.read_text(encoding='utf-8')), f
 
 def pending_migration_check():
     db=sqlite3.connect(':memory:');db.execute('PRAGMA foreign_keys=ON')

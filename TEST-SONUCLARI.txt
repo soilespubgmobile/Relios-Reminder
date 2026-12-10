@@ -1,4 +1,4 @@
-Relios Reminder 0.5.0 — Doğrulama durumunun okunması
+Relios Reminder 0.6.6 — Doğrulama durumunun okunması
 
 Bu dosya sabit bir “her şey geçti” etiketi değildir. Sonuç, çalıştırılan kaynak
 commit'i ve o çalışmanın kaydettiği raporlarla birlikte değerlendirilir:
@@ -6,8 +6,7 @@ https://github.com/soilespubgmobile/Relios-Reminder/actions/workflows/windows-ci
 
 Bu sürümün kaynak hazırlığı sırasında yerel kaynak/SQL kontrolü çalıştırıldı:
 17/17 geçti. Bu sonuç C# derlemesi veya Windows uygulama çalıştırması değildir.
-0.5.0 için C# ve WPF başarı sayıları bu dosyada önceden ilan edilmez; aşağıdaki
-gerçek CI çıktıları oluşmadan bu katmanlar geçmiş sayılmaz.
+0.6.0 derlemesi için gerçek C# ve WPF sonuçları ilgili derlemenin raporlarına kaydedilir.
 
 1) tools/verify_source.py
    XML, WAV, şema SQL'i, geçişler, işlem geri alma, alarm kalıcılığı,
