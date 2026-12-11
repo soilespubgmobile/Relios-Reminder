@@ -1,4 +1,4 @@
-# Relios Reminder 0.6.7 — Windows doğrulama kapsamı
+# Relios Reminder 0.6.8 — Windows doğrulama kapsamı
 
 ## Otomatik ve zorunlu kapılar
 

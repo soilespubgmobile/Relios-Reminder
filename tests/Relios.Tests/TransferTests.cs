@@ -97,6 +97,15 @@ internal static class TransferTests
             Reject<InvalidOperationException>(() => store.ImportJson(Json(variants)));
             Assert(store.Load().Count == 1, "legacy wrapper does not silently drop content or partially insert");
         }));
+        check("Turkish dotted and dotless i title case variants are import conflicts, not new records", () => WithStore((store, _) =>
+        {
+            var water = R("Su faturası"); var rent = R("Kira");
+            store.Save(water); store.Save(rent);
+            var preview = store.PreviewImport(Json(water with { Title = "SU FATURASI" }, rent with { Title = "KİRA" }, rent with { Title = "KIRA" }));
+            Assert(preview.NewCount == 0 && preview.IdenticalCount == 0 && preview.ConflictCount == 3, "ı/I and i/İ variants match the existing title and calendar");
+            Assert(store.ApplyImport(preview, false) == new ImportResult(0, 0, 3) && store.Load().Count == 2, "default import adds no duplicate");
+            Assert(Store.TitleKey(" Işık ") == Store.TitleKey("IŞIK") && Store.TitleKey("İŞ") == Store.TitleKey("iş"), "title key folds case and the four i letters");
+        }));
         check("Import preview tolerates alarm advancement but rejects edited definitions atomically", () => WithStore((store, folder) =>
         {
             long id = store.Save(R());

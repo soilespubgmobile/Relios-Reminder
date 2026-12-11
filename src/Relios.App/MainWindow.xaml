@@ -99,7 +99,7 @@
               <TextBlock Text="Test alarmı" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
-          <TextBlock Text="v0.6.7  ·  Çevrimdışı" FontSize="11" Foreground="{DynamicResource Muted}" Margin="12,17,0,0"/>
+          <TextBlock Text="v0.6.8  ·  Çevrimdışı" FontSize="11" Foreground="{DynamicResource Muted}" Margin="12,17,0,0"/>
         </StackPanel>
       </Grid>
     </Border>

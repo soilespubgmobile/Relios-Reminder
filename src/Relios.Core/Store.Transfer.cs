@@ -148,7 +148,18 @@ public sealed partial class Store
     }
 
     private static (string, DateTime, RepeatKind, int, int, DateTime?, string) ImportKey(Reminder r) =>
-        (r.Title.Trim().ToUpperInvariant(), r.Anchor, r.Repeat, r.Interval, r.WeekMask, r.EndDate?.Date, r.Exceptions);
+        (TitleKey(r.Title), r.Anchor, r.Repeat, r.Interval, r.WeekMask, r.EndDate?.Date, r.Exceptions);
+
+    // Titles match regardless of letter case. The invariant culture leaves the Turkish ı and İ
+    // unchanged, so "Su faturası" and "SU FATURASI" would otherwise look like different records.
+    // All four i letters therefore fold to one; the exact title still decides identical vs differing.
+    internal static string TitleKey(string title)
+    {
+        var text = title.Trim();
+        var key = new StringBuilder(text.Length);
+        foreach (char c in text) key.Append(c is 'ı' or 'i' or 'İ' or 'I' ? 'I' : char.ToUpperInvariant(c));
+        return key.ToString();
+    }
 
     // Runtime progress is not definition content: a daily reminder whose next occurrence
     // advanced is still the same imported definition. Text differences are kept exact.
